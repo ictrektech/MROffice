@@ -11,6 +11,7 @@ COPY packages/slides/package.json packages/slides/package.json
 RUN --mount=type=cache,target=/root/.npm npm ci --no-audit --no-fund --loglevel=warn
 COPY apps/playground apps/playground
 COPY apps/mcp/src/formats.ts apps/mcp/src/formats.ts
+COPY apps/mcp/src/live-merge.ts apps/mcp/src/live-merge.ts
 COPY packages packages
 COPY i18n i18n
 COPY fonts fonts

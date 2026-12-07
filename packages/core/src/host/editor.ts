@@ -28,6 +28,8 @@ export interface EditorProps {
   /** Called on the editor's own Save gesture (ribbon Save, Ctrl/Cmd+S). */
   readonly onSaveRequest: () => void;
   readonly onDirty?: () => void;
+  /** The host supplied a newer live snapshot in file.bytes. */
+  readonly liveRevision?: string;
 }
 
 export interface EditorFeature {

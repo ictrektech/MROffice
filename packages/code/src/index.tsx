@@ -25,13 +25,18 @@ export function languageForFile(name: string): string {
   return languageForExtension(extensionOf(name)) ?? (/\.(md|markdown)$/i.test(name) ? "markdown" : "plaintext");
 }
 
-export function CodeEditor({ file, registerSave, onSaveRequest, onDirty }: EditorProps) {
+export function CodeEditor({ file, registerSave, onSaveRequest, onDirty, liveRevision }: EditorProps) {
   // The window names its file after its page: the file's own name, without
   // its extension (the language gives that back). Two windows on files of the
   // same name are told apart by their window id.
   const pageId = file.name.replace(/\.[^.]+$/, "") || "untitled";
   const windowId = `window-${file.id}`;
   const initial = useRef(decoder.decode(file.bytes));
+  const applied = useRef(file.bytes);
+  if (liveRevision !== undefined && applied.current !== file.bytes) {
+    initial.current = decoder.decode(file.bytes);
+    applied.current = file.bytes;
+  }
   const current = useCallback(() => {
     const entry = getOpenCodeBuffers().find((candidate) => candidate.windowId === windowId);
     return entry ? entry.getText() : initial.current;

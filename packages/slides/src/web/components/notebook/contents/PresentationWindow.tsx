@@ -3101,7 +3101,7 @@ const NO_PREPARED_ORIGINALS: readonly PresentationBlock[] = [];
 /** No SmartArt hit area (a preview slide, or a drawing tool on the slide). */
 const NO_SMARTART_HIT_AREAS: ReadonlyMap<string, unknown> = new Map();
 
-export default function PresentationWindow({ pageId, windowId, guestMode: guestModeProp = false, enableGuestSmartArtOpenConversion = false, guestCommentActor, initialPresentation, embeddedPresentation, surfaceMode = "editor", onSurfaceReadinessChange, chromeReveal = false, onGuestContentChange, onGuestExportRequest, onGuestSaveRequest, onGuestAiRequest, classicPendingEdits, labSlideAnchor }: {
+export default function PresentationWindow({ pageId, windowId, guestMode: guestModeProp = false, enableGuestSmartArtOpenConversion = false, guestCommentActor, initialPresentation, guestContentRevision, embeddedPresentation, surfaceMode = "editor", onSurfaceReadinessChange, chromeReveal = false, onGuestContentChange, onGuestExportRequest, onGuestSaveRequest, onGuestAiRequest, classicPendingEdits, labSlideAnchor }: {
   
 
 
@@ -3152,6 +3152,7 @@ export default function PresentationWindow({ pageId, windowId, guestMode: guestM
    * (same path as `loadedPage.content_json`). Ignored when `guestMode=false`.
    */
   initialPresentation?: Record<string, unknown>;
+  guestContentRevision?: string;
   embeddedPresentation?: EmbeddedPresentationSession;
   /**
    * Mount-bound, as NoteEditor's: "preview" is the deck as its reader sees it
@@ -7038,6 +7039,15 @@ export default function PresentationWindow({ pageId, windowId, guestMode: guestM
       ) as Record<string, unknown>;
     }
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const guestRevision = useRef(guestContentRevision);
+  useEffect(() => {
+    if (!guestMode || !guestContentRevision || guestRevision.current === guestContentRevision || !initialPresentation) return;
+    guestRevision.current = guestContentRevision;
+    guestContentBaseRef.current = initialPresentation;
+    restorePresentationContent(initialPresentation);
+    setTitle(typeof initialPresentation.title === "string" ? initialPresentation.title : "");
+  }, [guestContentRevision, guestMode, initialPresentation, restorePresentationContent]);
 
   const embeddedPresentationRevisionRef = useRef(
     embeddedPresentation?.revision,

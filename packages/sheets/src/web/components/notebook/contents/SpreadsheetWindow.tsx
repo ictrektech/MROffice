@@ -2608,6 +2608,7 @@ function SpreadsheetWindow({
   guestMode = false,
   enableGuestSmartArtOpenConversion = false,
   initialSpreadsheet,
+  guestContentRevision,
   embeddedWorkbook,
   calendarClock = systemSpreadsheetCalendarClock,
   surfaceMode = "editor",
@@ -2647,6 +2648,7 @@ function SpreadsheetWindow({
    * (same path as `loadedPage.content_json`). Ignored when `guestMode=false`.
    */
   initialSpreadsheet?: Record<string, unknown>;
+  guestContentRevision?: string;
   embeddedWorkbook?: import("@/lib/spreadsheet/embedded-workbook-session").EmbeddedWorkbookSession;
   /** Injectable local calendar clock for deterministic dynamic-date filtering. */
   calendarClock?: () => Date;
@@ -8188,6 +8190,15 @@ function SpreadsheetWindow({
   useEffect(() => () => surfaceReadinessRef.current?.({ ready: false, pageCount: null }), []);
 
   // Let the window chrome guard against closing with an unsaved draft.
+  const guestRevision = useRef(guestContentRevision);
+  useEffect(() => {
+    if (!guestMode || !guestContentRevision || guestRevision.current === guestContentRevision || !initialSpreadsheet) return;
+    guestRevision.current = guestContentRevision;
+    guestContentBaseRef.current = initialSpreadsheet;
+    restoreSpreadsheetContent(initialSpreadsheet);
+    setTitle(typeof initialSpreadsheet.title === "string" ? initialSpreadsheet.title : "");
+  }, [guestContentRevision, guestMode, initialSpreadsheet, restoreSpreadsheetContent]);
+
   const embeddedRevisionRef = useRef(embeddedWorkbook?.revision);
   useEffect(() => {
     if (!embeddedWorkbook || embeddedRevisionRef.current === embeddedWorkbook.revision) return;

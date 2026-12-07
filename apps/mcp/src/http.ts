@@ -100,7 +100,7 @@ export async function startHttp(services: Services): Promise<Server> {
   const sessionOwners = new Map<string, string>();
   const local = /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(config.publicUrl);
   const distRoot = config.editorDist ? resolve(config.editorDist) : null;
-  const shared = config.vosUserinfo ? createSharedApi(config.vosUserinfo, send, readBody) : null;
+  const shared = config.vosUserinfo ? createSharedApi(config.vosUserinfo, send, readBody, config.dataDir) : null;
   const writer = config.vosUserinfo && process.env.MROFFICE_WRITING_URL;
   const writingUpstream = writer && config.vosUserinfo
     ? await startWritingUpstream(config.vosUserinfo, process.env.MROFFICE_SCHEDULER_URL ?? "http://v-scheduler:8080", 3411)

@@ -76,10 +76,16 @@ export function workbookFromFile(name: string, bytes: Uint8Array): Workbook {
   return parsed;
 }
 
-export function SpreadsheetEditor({ file, registerSave, onSaveRequest, onDirty }: EditorProps) {
+export function SpreadsheetEditor({ file, registerSave, onSaveRequest, onDirty, liveRevision }: EditorProps) {
   const opened = useRef<Workbook | null>(null);
   if (!opened.current) opened.current = workbookFromFile(file.name, file.bytes);
   const latest = useRef<Workbook>(opened.current);
+  const applied = useRef(file.bytes);
+  if (liveRevision !== undefined && applied.current !== file.bytes) {
+    opened.current = workbookFromFile(file.name, file.bytes);
+    latest.current = opened.current;
+    applied.current = file.bytes;
+  }
   useEffect(
     () =>
       registerSave(() => {
@@ -96,6 +102,7 @@ export function SpreadsheetEditor({ file, registerSave, onSaveRequest, onDirty }
       windowId={`window-${file.id}`}
       guestMode
       initialSpreadsheet={opened.current}
+      guestContentRevision={liveRevision}
       onGuestSaveRequest={onSaveRequest}
       onGuestContentChange={(change: { final: Record<string, unknown> }) => {
         latest.current = change.final as Workbook;

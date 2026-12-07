@@ -100,7 +100,7 @@ body { background: var(--bg-base, #f6f6f4); color: var(--text-primary, #1d1d1f);
   border-block-start: 1px solid var(--border-subtle, rgba(127, 127, 127, .25));
 }
 .pg-writing label { gap: 4px; font-weight: 550; }
-.pg-writing :is(button, select, textarea, input[type=file]) {
+.pg-writing :is(button, select, textarea, input) {
   box-sizing: border-box;
   min-inline-size: 0;
   max-inline-size: 100%;
@@ -178,3 +178,13 @@ body { background: var(--bg-base, #f6f6f4); color: var(--text-primary, #1d1d1f);
   background: var(--bg-raised, #fff);
   cursor: pointer;
 }
+
+.pg-shared-destination { margin-block-start: 14px; }
+
+.pg-editor > .pg-live-issue { flex: none; margin: 0; padding: 8px 14px; background: #fff3cd; color: #4d3700; font-size: 13px; }
+
+.pg-live-label { color: var(--accent, #285bd0); font-weight: 650; }
+
+.pg-live-editor { min-block-size: 0; display: flex; flex-direction: column; }
+.pg-live-editor > :not(.pg-live-issue) { flex: 1; min-block-size: 0; }
+.pg-live-issue { flex: none; }

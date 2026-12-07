@@ -64,13 +64,24 @@ export function DocumentEditor({
   registerSave,
   onSaveRequest,
   onDirty,
+  liveRevision,
   extension = ".mrdoc",
   editorProps,
 }: EditorProps & { extension?: string; editorProps?: Partial<NoteEditorProps> }) {
   const opened = useRef<{ title: string; content: Record<string, unknown> } | null>(null);
   if (!opened.current) opened.current = documentFromFile(file.name, file.bytes);
+  const appliedBytes = useRef(file.bytes);
+  const liveContentChanged = liveRevision !== undefined && appliedBytes.current !== file.bytes;
+  if (liveContentChanged) {
+    opened.current = documentFromFile(file.name, file.bytes);
+    appliedBytes.current = file.bytes;
+  }
   const latest = useRef<Record<string, unknown>>(opened.current.content);
   const title = useRef(opened.current.title);
+  if (liveContentChanged) {
+    latest.current = opened.current.content;
+    title.current = opened.current.title;
+  }
   const acted = useRef(false);
   const container = useRef<HTMLDivElement>(null);
   // The live document: Tiptap hangs its editor on the editing surface.
@@ -121,8 +132,11 @@ export function DocumentEditor({
         guestMode
         initialTitle={opened.current.title}
         initialContent={opened.current.content}
-        onTitleChange={(next: string) => {
+        guestContentRevision={liveRevision}
+        onTitleChange={(next: string, origin?: "loaded") => {
+          const changed = title.current !== next;
           title.current = next;
+          if (changed && origin !== "loaded") onDirty?.();
         }}
         onGuestSaveRequest={onSaveRequest}
         onGuestDocumentChange={onChange}

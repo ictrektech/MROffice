@@ -9980,6 +9980,8 @@ export default function NoteEditor({
       setDocumentContentIssue(null);
       setTrackedEditorHydrated(true);
       guestContentRevisionRef.current = guestContentRevision;
+      setTrackedTitle(initialTitle);
+      onTitleChange?.(initialTitle, "loaded");
       guestInitializedRef.current = true;
     });
     return () => {
@@ -9996,7 +9998,9 @@ export default function NoteEditor({
     guestContentRevision,
     initialContent,
     initialTitle,
+    initialTitle,
     normalizeDocumentForSave,
+    onTitleChange,
     onTitleChange,
     pageId,
     rejectInvalidDocumentContent,

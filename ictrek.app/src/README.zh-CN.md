@@ -4,7 +4,9 @@
 
 点击**公共文件**，选择有权限的 VOS 公共目录，进入子目录并打开文件。VOS 决定目录列表和访问权限。只有只读权限时可下载副本，有读写权限时可编辑并**保存**回原文件。公共文件支持 UTF-8 编码的 `.mrdoc`、`.mrsheet`、`.mrslides`（含 `.json` 变体）、`.md`、`.markdown` 和 `.txt` 文件。文件和编码后的保存请求上限为 2 MiB。需要目录授权或文件下载权限时，请联系 VOS 管理员。
 
-文件上方显示其他已打开用户和有未保存改动的编辑人，约每 2.5 秒更新一次，断线约 15 秒后退出列表。保存后，其他用户可重新打开最新版本。如果他人已先保存，请先下载当前副本，再重新打开并合并改动。版本检查协调经过本应用实例的保存，经其他应用或 SMB 编辑时请与其他用户协调。
+新建或打开文档后，点击顶部的**保存到公共目录…**，选择一个有读写权限的目录和子目录，填写带原扩展名的文件名后点击**保存**。同名文件会提示改名。保存后打开新建的公共文件。个人文档仍通过**我的文档**管理。
+
+打开同一公共文件的用户可看到彼此尚未保存的修改。编辑人状态约每 2.5 秒更新，断开约 15 秒后退出列表。实况修改通常约 1 秒内送达，受网络和文件大小影响。对不同位置的修改会自动合并；遇到重叠冲突，系统保留你看到的副本，可下载后重新打开再合并。共同草稿存储在 MROffice 的应用存储中，点击**保存**才将合并后的正文写回原文件。通过其他应用或 SMB 修改时，请与当前编辑人协调。
 
 在编辑器中点击**专利与软著**以进行交底书、申请文件、审查答复、专利全流程和软件著作权写作。写作服务随应用一同安装。在侧栏选择 V-Scheduler 提供的模型和写作流程，上传材料并提交写作要求。软著可上传源码 ZIP。草稿可在当前文档编辑器打开；保存会同步回写作项目。生成的附件可从侧栏下载。
 
@@ -46,7 +48,10 @@ MCP 支持通过同一基路径下的 `/mcp` 使用 Streamable HTTP，也可从 
 | GET `/api/shared` | 返回最多 1,000 个可访问目录 `{directories:[{id,name,writable}]}`。ID 和名称为字符串，写权限为布尔值，没有目录时返回空数组。 |
 | GET `/api/shared/entries` | 返回目录项 `{entries:[{name,folder,size}]}`。名称为不含路径的文件名，`folder` 为布尔值，`size` 为字节。不支持的文件会省略，没有目录项时返回空数组。 |
 | GET `/api/shared/file` | 以 `application/octet-stream` 返回 UTF-8 原始字节。响应头 `X-File-Revision` 为小写 SHA-256 摘要，`X-File-Writable` 为 `true` 或 `false`。 |
-| PUT `/api/shared/file` | 请求体为 `application/octet-stream` 的 UTF-8 字节。在 `If-Match` 传入上次取得的 `X-File-Revision`。成功返回 `{revision}`，版本过期时返回 409。 |
+| POST `/api/shared/file` | 在有读写权限的公共目录中创建新文件。`path` 含文件名和扩展名，单个文件名最长 255 字节。请求体为 UTF-8 原始字节，最大 2 MiB。返回 201 和 `{revision}`。同名返回 409。 |
+| GET `/api/shared/live` | 读写权限用户读取共享草稿。可传上次的 `version` 与 `fileRevision`，两者均未变化时返回 204。初次请求可省略两项。返回 `{version,fileRevision,content}`，两个版本字段为 SHA-256 小写十六进制，`content` 为 UTF-8 文本字符串。 |
+| PUT `/api/shared/live` | 在 `If-Match` 传 GET 返回的 `version` 并发送编辑后的 UTF-8 原始字节，最大 2 MiB。返回与 GET 相同的合并草稿。源版本过期或修改重叠时返回 409。 |
+| PUT `/api/shared/file` | 请求体为 `application/octet-stream` 的 UTF-8 字节。在 `If-Match` 传入上次取得的 `X-File-Revision`。共同编辑时在 `X-Live-Version` 放草稿版本号，`If-Match` 使用 `fileRevision`，字节须与草稿一致。成功返回 `{revision}`，版本过期时返回 409。 |
 | POST `/api/shared/presence` | 发送不超过 256 字节的 JSON `{session,state}`。`session` 为客户端生成的 UUID，或 8–64 个 ASCII 字母、数字和连字符。`state` 为 `open`（已打开）、`editing`（有未保存改动）或 `closed`（已关闭）。每约 2.5 秒刷新，退出时发送 `closed`。返回 `{people:[{name,state}],revision,writable}`。每个其他用户只显示一次，名称取 VOS 显示名，状态为 `open` 或 `editing`，只读用户显示为 `open`。`revision` 为当前会话中最近保存的摘要或 null，`writable` 为布尔值。状态约 15 秒过期。 |
 
 示例请求为 `curl -H "Authorization: Bearer $VOS_ACCESS_TOKEN" "https://<vos-host>/app/com.ictrek.mroffice/api/shared/file?directory=<directory-id>&path=Team%2FNotes.mrdoc"`。错误返回 JSON `{error}`。400 表示路径、ID、版本号或状态请求无效，401 需重新登录，403 表示无权限或目录只读，404 表示公共文件不存在，405 表示方法或路径不受支持，409 表示文件已有新版本，413 表示文件或请求过大，415 表示格式或编码不支持，500 或 502 表示服务响应异常或文件操作被平台拒绝，503 表示 VOS 服务暂不可用。保存失败时先保留工作副本，再检查当前文件后重试。

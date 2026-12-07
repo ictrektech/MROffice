@@ -40,10 +40,16 @@ export function deckFromFile(name: string, bytes: Uint8Array): Deck {
   return parsed;
 }
 
-export function PresentationEditor({ file, registerSave, onSaveRequest, onDirty }: EditorProps) {
+export function PresentationEditor({ file, registerSave, onSaveRequest, onDirty, liveRevision }: EditorProps) {
   const opened = useRef<Deck | null>(null);
   if (!opened.current) opened.current = deckFromFile(file.name, file.bytes);
   const latest = useRef<Deck>(opened.current);
+  const applied = useRef(file.bytes);
+  if (liveRevision !== undefined && applied.current !== file.bytes) {
+    opened.current = deckFromFile(file.name, file.bytes);
+    latest.current = opened.current;
+    applied.current = file.bytes;
+  }
   useEffect(
     () => registerSave(() => ({ name: `${stem(file.name)}.mrslides`, type: "application/json", bytes: encoder.encode(`${JSON.stringify(latest.current)}\n`) })),
     [file.name, registerSave],
@@ -54,6 +60,7 @@ export function PresentationEditor({ file, registerSave, onSaveRequest, onDirty 
       windowId={`window-${file.id}`}
       guestMode
       initialPresentation={opened.current}
+      guestContentRevision={liveRevision}
       guestCommentActor={LOCAL_AUTHOR}
       onGuestSaveRequest={onSaveRequest}
       onGuestContentChange={(change: { final: Record<string, unknown> }) => {
