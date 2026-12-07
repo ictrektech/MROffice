@@ -5,3 +5,30 @@ Open **Editors** from the VOS app menu. The language menu follows VOS by default
 Select **Patents & copyright** in the editor for invention disclosures, application documents, office action responses, the full patent workflow, or software copyright. The drafting service ships with the app. Choose a model available through V-Scheduler and a workflow, upload supporting material, and enter instructions. For software copyright, you can upload a ZIP of source files. Open the draft in the current editor and save to update the drafting project. Download generated attachments from the drafting panel.
 
 Select **Help & API** in the editor for storage requests and MCP tools. Open-source editors by [MR Office](https://mroffice.ai).
+
+## API reference
+
+Use the same-device VOS origin and the base path `/app/com.ictrek.mroffice`. All document and writing requests require a VOS OAuth access token in `Authorization: Bearer <token>`. Use OAuth2 authorization code with S256 PKCE and client ID `com.ictrek.mroffice`. Results are private to the authenticated VOS account.
+
+| Method and path | Contract |
+| --- | --- |
+| GET `/api/projects` | Returns `projects`, newest modified first. Each item has document `id`, file `name`, integer `revision`, UTC `updatedAt`, and byte `size`. No saved documents returns an empty array. |
+| POST `/api/projects` | Create from raw bytes, up to 20 MiB. Send the percent-encoded filename including extension in `X-File-Name`. Returns 201 with `id`, `name`, and `revision`. |
+| PUT `/api/projects/{id}` | Replace the document using the same upload fields and the current positive integer revision in `If-Match`. Returns the new revision. On 409, reopen the document before saving again. |
+| GET `/api/projects/{id}/download` | Returns original bytes as an attachment with `Content-Disposition`, `X-File-Name` and `X-Project-Revision`. |
+| DELETE `/api/projects/{id}` | Permanently removes the document and all saved revisions. Returns its `id`. |
+| GET `/writing/models` | Returns V-Scheduler chat models as `{source, models:[{id,name}], selected}`. |
+| PUT `/writing/model` | Send JSON `{model}` using a visible model ID. Returns `{selected}`. |
+| GET / POST `/writing/sessions` | List sessions as `{sessions:[{id,title,skill}]}`, or create one from `{title,skill}`. Accepted skills are `patent-disclosure`, `patent-application`, `patent-oa`, `patent-docket` and `software-copyright`. |
+| DELETE `/writing/sessions/{id}` | Delete the writing project, materials and outputs. Returns `{deleted}`. |
+| GET / PUT `/writing/sessions/{id}/draft` | GET returns `{title,blocks:[{anchor,heading,text}],chars,updated_at}`. PUT accepts `{markdown,updated_at}` with the exact timestamp read from GET and returns the revised draft. On 409, reopen the updated draft. |
+| POST `/writing/sessions/{id}/materials?name={filename}` | Send raw bytes, up to 50 MiB for ordinary files and 200 MiB for ZIP archives. Returns `{name,size}` with extracted project statistics for a valid ZIP. |
+| POST `/writing/sessions/{id}/chat` | Send JSON with nonempty `prompt` and optional `language`, `resume` (default true), `anchor`, `selection`. Receives server-sent events. The final event is `done` with generated text or `error` with the reason, followed by `[DONE]`. |
+| POST `/writing/sessions/{id}/stop` | Stop the active turn. Returns `{stopped}`. |
+| GET `/writing/sessions/{id}/files` | Lists output files as `{files:[{path,size,mtime}]}`. |
+| GET `/writing/sessions/{id}/files/outputs/{path}` | Download an output file. Percent-encode each path segment. |
+| POST `/writing/sessions/{id}/rebuild-final` | Rebuild final software copyright materials from a complete draft. Retrieve the new files from the project outputs. |
+
+Use an accessible V-Scheduler model and check it is enabled if the catalog is empty. Retry a disconnected writing request by reopening the project and checking the current draft. Check the active model and materials before repeating generation. Invalid or missing credentials return 401, inaccessible documents return 404, revisions can return 409, oversized inputs return 413, and dependency failures return 502 or 503.
+
+Send MCP Streamable HTTP requests to `/mcp` under the same base or `http://mroffice:3410/mcp` from the VOS app network. Initialize first, then send the returned `Mcp-Session-Id` and negotiated `MCP-Protocol-Version`. Use `tools/list` for exact argument schemas. The core tools create, open, list, read, replace and export the user's documents. The VOS instance exports supported native files, Markdown and CSV. v-harness accesses the API through the `mroffice` skill using the current tenant's authorization.
