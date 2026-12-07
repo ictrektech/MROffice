@@ -1,0 +1,39 @@
+id: com.ictrek.mroffice
+name:
+  zh-CN: V-Office Editors
+  en: V-Office Editors
+description:
+  zh-CN: 集成 VOS 用户文档存储、在线编辑和专利及软著写作。
+  en: Edit documents with VOS account storage and patent and copyright drafting.
+author: ictrek
+version: "__APP_VERSION__"
+category: [office]
+arch: [amd64, arm64]
+oauth2:
+  client: {}
+storage:
+  directories:
+    - path: writing
+      uid: 0
+      gid: 0
+      mode: "0711"
+    - path: projects
+      uid: 1000
+      gid: 1000
+      mode: "0700"
+dependencies:
+  apps:
+    - id: com.ictrek.v-scheduler
+      version: ">= __SCHEDULER_VERSION__"
+require-profiles: true
+profiles:
+  - name: amd-cpu
+    title: {zh-CN: AMD64 CPU, en: AMD64 CPU}
+    conflicts: [arm-cpu]
+    caps:
+      arch: amd64
+  - name: arm-cpu
+    title: {zh-CN: ARM64 CPU, en: ARM64 CPU}
+    conflicts: [amd-cpu]
+    caps:
+      arch: arm64

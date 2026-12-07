@@ -184,3 +184,25 @@ Open source under the GNU Affero General Public License v3.0 (LICENSE), with the
 Website and the full product: **https://mroffice.ai** · Questions and feedback: support@mr-note.com
 
 <p align="center">If MR Office is useful to you, a ⭐ on GitHub helps other people find it.</p>
+
+## VOS distribution / VOS 版
+
+V-Office Editors uses the VOS portal language and identity, stores projects per
+VOS account and exposes the same document collection to MCP. The built-in
+drafting panel ships its own patent and software copyright workflows and uses V-Scheduler for chat inference. See the [Chinese](ictrek.app/src/README.zh-CN.md) and
+[English](ictrek.app/src/README.en.md) VOS guides and **Help & API** in the app.
+
+Both CPU architectures use the same Dockerfile. Build on a matching VOS build
+host and register the images in the release spreadsheet before tagging.
+`./ictrek.app/scripts/update_version.sh --next` prints the release version.
+
+```sh
+./build_image.sh --target amd --sheet AMD_with_cuda --version 0.1.11-vos.01
+./build_image.sh --target arm --sheet ARM_without_cuda --version 0.1.11-vos.01
+./ictrek.app/scripts/update_version.sh 0.1.11-vos.01
+```
+
+`ictrek.app/UPSTREAM_VERSION` records the upstream release on which the fork
+is based. Revisions increment from `01` to `99` and restart at `01` after an
+upstream release change. The VOS release workflow packages the two exact
+registered images and publishes the release and App Store package.

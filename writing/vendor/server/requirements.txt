@@ -1,0 +1,30 @@
+fastapi>=0.115
+uvicorn>=0.30
+httpx>=0.27
+# 材料解析（AI 不接触用户文件，材料由服务端解析成文本注入 prompt）：
+# docx / pdf / pptx / xlsx 各一个轻量库；老格式（.doc/.rtf/.odt）走镜像里的 LibreOffice
+python-docx>=1.1.0
+pypdf>=4.2.0
+python-pptx>=0.6.21
+openpyxl>=3.1.2
+# 技能包的 docx_to_md.py 用它把 docx 转回 Markdown（编辑器改完的稿子回灌草稿）。
+# 纯 Python、无原生依赖；少了它回读接口会退回 502 而不是静默丢内容。
+mammoth>=1.8.0
+# 专利技能包（patent-docket / patent-disclosure 的 schema 工具）用 PyYAML 读写
+# docket.yaml / phases.yaml。此前没显式声明，靠基础镜像里恰好带了 6.x；换镜像
+# 或精简镜像时案卷工具会直接 ImportError，所以钉在这里。
+pyyaml>=6.0
+# docx 渲染预览（server/render_docx.py，来自 codex-doc-skill）：
+# docx→PDF 走镜像里的 LibreOffice，PDF→PNG 靠它封装 pdftoppm。
+# 缺了它渲染脚本直接报 ModuleNotFoundError。
+pdf2image>=1.17.0
+# 专利技能包的浏览器驱动（vendor/patent-skills/.../tools/browser.py、mermaid_render.py）。
+# 这里只装 Python 包；它要驱动的那台浏览器在 Dockerfile 里按架构单独装：
+# amd64 用 Playwright 自带的那份，arm64 用发行版的 chromium（官方不发布 Debian
+# arm64 构建），由 browser.py 的 executable_path 分支接上，两边能力一致。
+#
+# 版本钉死不是洁癖：浏览器二进制走 PLAYWRIGHT_DOWNLOAD_HOST 的镜像，而镜像同步
+# 滞后。1.54 要的 chromium / headless-shell 都是 rev 1181，镜像里有（实测 6MB/s，
+# 180MB 约 30 秒）；再新的版本要 1194+，镜像没有，只能回退微软 CDN，国内十几分钟。
+# 升级前先确认 cdn.npmmirror.com/binaries/playwright 有对应的 rev。
+playwright==1.54.0

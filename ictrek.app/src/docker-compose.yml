@@ -1,0 +1,74 @@
+x-mroffice: &mroffice
+  restart: unless-stopped
+  environment:
+    VOS_APP_VERSION: "__APP_VERSION__"
+    MROFFICE_WRITING_URL: http://mroffice-writing:5000
+    MROFFICE_SCHEDULER_URL: http://v-scheduler:8080
+    VOS_OIDC_USERINFO_URL: ${VOS_OIDC_USERINFO_URL:-http://172.17.0.1:8105/v1000/oauth2/userinfo}
+  volumes:
+    - ${VOS_APP_STORAGE_PATH}/projects:/data
+  networks:
+    vos_default:
+      aliases: [mroffice]
+    writing_private:
+      aliases: [mroffice]
+  healthcheck:
+    test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3410/_mcp/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+    interval: 30s
+    timeout: 5s
+    retries: 3
+  labels:
+    - "traefik.enable=true"
+    - "traefik.docker.network=vos_default"
+    - "traefik.http.routers.mroffice.rule=PathPrefix(`/app/com.ictrek.mroffice/`)"
+    - "traefik.http.routers.mroffice.service=mroffice"
+    - "traefik.http.routers.mroffice.middlewares=mroffice-strip"
+    - "traefik.http.middlewares.mroffice-strip.stripprefix.prefixes=/app/com.ictrek.mroffice"
+    - "traefik.http.services.mroffice.loadbalancer.server.port=3410"
+    - "traefik.http.routers.mroffice-top.rule=Path(`/app/com.ictrek.mroffice/`) && HeaderRegexp(`Sec-Fetch-Dest`, `document`)"
+    - "traefik.http.routers.mroffice-top.priority=1000"
+    - "traefik.http.routers.mroffice-top.service=mroffice"
+    - "traefik.http.routers.mroffice-top.middlewares=mroffice-top"
+    - "traefik.http.middlewares.mroffice-top.redirectregex.regex=^(https?://[^/]+)/app/com[.]ictrek[.]mroffice/.*"
+    - "traefik.http.middlewares.mroffice-top.redirectregex.replacement=$${1}/#/app/com.ictrek.mroffice/editors"
+
+x-mroffice-writing: &writing
+  restart: unless-stopped
+  environment:
+    VOS_OIDC_USERINFO_URL: http://mroffice:3411/userinfo
+    V_SCHEDULER_URL: http://mroffice:3411
+  volumes:
+    - ${VOS_APP_STORAGE_PATH}/writing:/data
+  networks:
+    writing_private:
+      aliases: [mroffice-writing]
+  healthcheck:
+    test: ["CMD", "curl", "-fsS", "http://127.0.0.1:5000/health"]
+    interval: 30s
+    timeout: 5s
+    retries: 3
+
+services:
+  mroffice-amd:
+    <<: *mroffice
+    profiles: [amd-cpu]
+    image: ${MROFFICE_AMD_IMAGE}
+  mroffice-arm:
+    <<: *mroffice
+    profiles: [arm-cpu]
+    image: ${MROFFICE_ARM_IMAGE}
+
+  mroffice-writing-amd:
+    <<: *writing
+    profiles: [amd-cpu]
+    image: ${MROFFICE_WRITING_AMD_IMAGE}
+  mroffice-writing-arm:
+    <<: *writing
+    profiles: [arm-cpu]
+    image: ${MROFFICE_WRITING_ARM_IMAGE}
+
+networks:
+  vos_default:
+    external: true
+  writing_private:
+    internal: true

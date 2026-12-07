@@ -13,6 +13,9 @@ import { DESKTOP_DOWNLOAD_URL, EDITOR_LOCALES, EditorHostProvider, WEB_APP_URL, 
 
 import { useToast } from "@mrnote/core/web/hooks/use-toast.ts";
 
+import { clearVosToken, projectRequest, writingRequest, vosMode, vosPlatform, type DraftReference, type Project } from "./vos";
+import { VosHelp } from "./VosHelp";
+import { VosWriting } from "./VosWriting";
 import { desktopBridge, refusedMessage } from "./desktop";
 import { EDITOR_LOADERS, type EditorId } from "./editors.generated";
 
@@ -27,17 +30,23 @@ interface OpenTab {
   readonly handle?: string | null;
   /** The name of that file, when it is not the one the tab opened with. */
   readonly title?: string;
+  readonly project?: Project;
+  readonly draft?: DraftReference;
 }
 
-const LOCALE_KEY = "mrnote-editors:locale";
+const LOCALE_KEY = vosMode ? "mroffice-vos:language" : "mrnote-editors:locale";
+const FOLLOW_VOS = "vos";
 function initialLocale(): string {
   try {
     const saved = localStorage.getItem(LOCALE_KEY);
-    if (saved && EDITOR_LOCALES.includes(saved)) return saved;
+    if (saved && (EDITOR_LOCALES.includes(saved) || (vosMode && saved === FOLLOW_VOS))) return saved;
   } catch {
     // storage unavailable
   }
-  const browser = navigator.language;
+  return vosMode ? FOLLOW_VOS : resolveLocale(navigator.language);
+}
+
+function resolveLocale(browser: string): string {
   if (EDITOR_LOCALES.includes(browser)) return browser;
   const base = browser.split("-")[0];
   return EDITOR_LOCALES.includes(base) ? base : "en";
@@ -102,7 +111,14 @@ let sequence = 0;
 const nextId = () => `${Date.now().toString(36)}-${(sequence += 1)}`;
 
 export function App() {
-  const [locale, setLocale] = useState(initialLocale);
+  const [language, setLanguage] = useState(initialLocale);
+  const [platformLocale, setPlatformLocale] = useState(navigator.language);
+  const locale = language === FOLLOW_VOS ? resolveLocale(platformLocale) : language;
+  const zh = locale.startsWith("zh");
+  const [helpShown, setHelpShown] = useState(false);
+  const [writingShown, setWritingShown] = useState(false);
+  const [projectsShown, setProjectsShown] = useState(false);
+  const [projects, setProjects] = useState<Project[]>([]);
   const [tabs, setTabs] = useState<OpenTab[]>([]);
   const [active, setActive] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -173,14 +189,54 @@ export function App() {
 
   useEffect(() => {
     try {
-      localStorage.setItem(LOCALE_KEY, locale);
+      localStorage.setItem(LOCALE_KEY, language);
     } catch {
       // storage unavailable
     }
     document.documentElement.lang = locale;
-  }, [locale]);
+  }, [language, locale]);
 
-  const openFile = useCallback((file: LocalFile, chosen?: EditorId, handle?: string | null) => {
+  useEffect(() => {
+    if (!vosMode) return;
+    let disposed = false;
+    let offLocale: (() => void) | undefined;
+    let offUser: (() => void) | undefined;
+    let timer: number | undefined;
+    const start = (until: number) => {
+      const platform = vosPlatform();
+      if (!platform) {
+        if (Date.now() < until) timer = window.setTimeout(() => start(until), 50);
+        return;
+      }
+      offLocale = platform.broadcast?.on("locale-change", ({ locale }) => {
+        if (locale) setPlatformLocale(locale);
+      });
+      offUser = platform.broadcast?.on("user-change", () => {
+        clearVosToken();
+        setTabs([]);
+        setActive(null);
+        setProjects([]);
+        setProjectsShown(false);
+        setWritingShown(false);
+        setAlternative(null);
+        setNotice(null);
+        setNoticeLink(null);
+        savers.current.clear();
+      });
+      void platform.getLocale?.().then(({ locale }) => {
+        if (!disposed && locale) setPlatformLocale(locale);
+      }).catch(() => {});
+    };
+    start(Date.now() + 8000);
+    return () => {
+      disposed = true;
+      clearTimeout(timer);
+      offLocale?.();
+      offUser?.();
+    };
+  }, []);
+
+  const openFile = useCallback((file: LocalFile, chosen?: EditorId, handle?: string | null, project?: Project, draft?: DraftReference) => {
     const editors = editorsFor(file.name);
     const editor = chosen ?? editors[0];
     if (!editor) {
@@ -188,7 +244,7 @@ export function App() {
       else setNotice(`No editor here opens ${file.name}.`);
       return;
     }
-    setTabs((current) => [...current, { file, editor, dirty: false, handle: handle ?? null }]);
+    setTabs((current) => [...current, { file, editor, dirty: false, handle: handle ?? null, project, draft }]);
     setActive(file.id);
     const other = editors.find((id) => id !== editor);
     // (the other editor's tab saves through the Save dialog: it may write another kind of file)
@@ -243,6 +299,37 @@ export function App() {
         return;
       }
       const data = saved.bytes instanceof Blob ? saved.bytes : new Blob([saved.bytes as BlobPart], { type: saved.type });
+      if (vosMode) {
+        const tab = tabsNow.current.find((entry) => entry.file.id === tabId);
+        if (tab?.draft) {
+          const draft = tab.draft;
+          const { documentMarkdown, parseMrdoc } = await import("../../mcp/src/formats");
+          const content = parseMrdoc(new Uint8Array(await data.arrayBuffer()));
+          const response = await writingRequest(`/sessions/${draft.session}/draft`, {
+            method: "PUT",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ markdown: documentMarkdown(content.content), updated_at: draft.updated_at }),
+          });
+          const updated = await response.json();
+          setTabs((current) => current.map((entry) => entry.file.id === tabId
+            ? { ...entry, dirty: false, draft: { session: draft.session, updated_at: updated.updated_at } }
+            : entry));
+          setNotice(zh ? "已同步到写作草稿。" : "Changes saved to the drafting project.");
+          return;
+        }
+        const project = tab?.project;
+        const path = project ? `/${project.id}` : "";
+        const headers = new Headers({ "x-file-name": encodeURIComponent(saved.name) });
+        if (project) headers.set("if-match", String(project.revision));
+        const response = await projectRequest(path, { method: project ? "PUT" : "POST", headers, body: data });
+        const stored: Project = await response.json();
+        setTabs((current) => current.map((tab) => tab.file.id === tabId ? { ...tab, dirty: false, title: stored.name, project: stored } : tab));
+        setProjects((current) => [stored, ...current.filter((entry) => entry.id !== stored.id)]);
+        setAlternative(null);
+        setNoticeLink(null);
+        setNotice(zh ? `已保存 ${stored.name}` : `Saved ${stored.name} to VOS.`);
+        return;
+      }
       await browserDownloadHost.saveFile({ name: saved.name, type: saved.type, data });
       setTabs((current) => current.map((tab) => (tab.file.id === tabId ? { ...tab, dirty: false } : tab)));
       setAlternative(null);
@@ -251,12 +338,12 @@ export function App() {
     } catch (error) {
       setNotice(error instanceof Error ? error.message : String(error));
     }
-  }, []);
+  }, [zh]);
 
   const close = useCallback((tabId: string) => {
     // the desktop app asks before unsaved changes are closed away
     const closing = tabsNow.current.find((tab) => tab.file.id === tabId);
-    if (DESKTOP && closing?.dirty && !window.confirm(`${closing.title ?? closing.file.name} has unsaved changes. Close it without saving?`)) return;
+    if ((DESKTOP || vosMode) && closing?.dirty && !window.confirm(`${closing.title ?? closing.file.name} has unsaved changes. Close it without saving?`)) return;
     savers.current.delete(tabId);
     setTabs((current) => {
       const next = current.filter((tab) => tab.file.id !== tabId);
@@ -296,8 +383,8 @@ export function App() {
   // person says so, and show in its title.
   const unsaved = tabs.some((tab) => tab.dirty);
   useEffect(() => {
-    if (!DESKTOP) return;
-    DESKTOP.setEdited(unsaved);
+    if (!DESKTOP && !vosMode) return;
+    DESKTOP?.setEdited(unsaved);
     if (!unsaved) return;
     const stay = (event: BeforeUnloadEvent) => {
       event.preventDefault();
@@ -312,6 +399,53 @@ export function App() {
     document.title = activeTab ? `${activeTab.title ?? activeTab.file.name}${activeTab.dirty ? " •" : ""} — MR Office Editors` : "MR Office Editors";
   }, [activeTab]);
 
+  async function showProjects() {
+    if (projectsShown) return setProjectsShown(false);
+    try {
+      const payload = await (await projectRequest()).json();
+      setProjects(payload.projects);
+      setProjectsShown(true);
+    } catch (error) {
+      setNotice(String(error));
+    }
+  }
+
+  async function useProject(project: Project, action: "open" | "download" | "delete") {
+    try {
+      if (action === "delete") {
+        if (tabsNow.current.some((tab) => tab.project?.id === project.id)) {
+          throw new Error(zh ? "请先关闭此文档。" : "Close this document before deleting it.");
+        }
+        if (!window.confirm(zh ? `永久删除 ${project.name}？` : `Permanently delete ${project.name}?`)) return;
+        await projectRequest(`/${project.id}`, { method: "DELETE" });
+        setProjects((current) => current.filter((item) => item.id !== project.id));
+        return;
+      }
+      if (action === "open") {
+        const tab = tabsNow.current.find((entry) => entry.project?.id === project.id);
+        if (tab) {
+          setActive(tab.file.id);
+          setProjectsShown(false);
+          return;
+        }
+      }
+      const file = await projectRequest(`/${project.id}/download`);
+      const current = {
+        ...project,
+        name: decodeURIComponent(file.headers.get("x-file-name") ?? encodeURIComponent(project.name)),
+        revision: Number(file.headers.get("x-project-revision") ?? project.revision),
+      };
+      if (action === "download") {
+        await browserDownloadHost.saveFile({ name: current.name, type: "application/octet-stream", data: await file.blob() });
+      } else {
+        openFile({ id: nextId(), name: current.name, bytes: new Uint8Array(await file.arrayBuffer()) }, undefined, null, current);
+        setProjectsShown(false);
+      }
+    } catch (error) {
+      setNotice(String(error));
+    }
+  }
+
   const accept = useMemo(() => Object.values(EDITOR_LOADERS).flatMap((entry) => entry.extensions).join(","), []);
 
   return (
@@ -319,24 +453,28 @@ export function App() {
       <div className="pg-shell">
         <header className="pg-bar">
           <a className="pg-brand" href={WEB_APP_URL} target="_blank" rel="noreferrer">
-            MR Office <span>Editors</span>
+            {vosMode ? "V-Office Editors" : <>MR Office <span>Editors</span></>}
           </a>
           <div className="pg-actions">
             {(Object.keys(EDITOR_LOADERS) as EditorId[]).map((id) =>
               EDITOR_LOADERS[id].canCreate ? (
                 <button key={id} type="button" onClick={() => void newFile(id)}>
-                  New {EDITOR_LOADERS[id].label}
+                  {zh && vosMode ? ({ docs: "新建文档", sheets: "新建表格", slides: "新建演示文稿", code: "新建代码", pdf: "新建 PDF" } as Record<string, string>)[id] : `New ${EDITOR_LOADERS[id].label}`}
                 </button>
               ) : null,
             )}
             <button type="button" onClick={() => (DESKTOP ? void DESKTOP.showOpenDialog() : input.current?.click())}>
-              Open…
+              {zh && vosMode ? "打开本地文件…" : "Open…"}
             </button>
             <button type="button" disabled={!active} onClick={() => void save(active)}>
-              Save
+              {zh && vosMode ? "保存" : "Save"}
             </button>
             <input ref={input} type="file" multiple hidden accept={accept} onChange={(event) => void openFromDisk(event.target.files).finally(() => (event.target.value = ""))} />
-            <select aria-label="Language" value={locale} onChange={(event) => setLocale(event.target.value)}>
+            {vosMode && <button type="button" aria-expanded={projectsShown} onClick={() => void showProjects()}>{zh ? "我的文档" : "My documents"}</button>}
+            {vosMode && <button type="button" aria-expanded={writingShown} onClick={() => setWritingShown(!writingShown)}>{zh ? "专利与软著" : "Patents & copyright"}</button>}
+            {vosMode && <button type="button" aria-expanded={helpShown} onClick={() => setHelpShown(!helpShown)}>{zh ? "帮助与 API" : "Help & API"}</button>}
+            <select aria-label={zh && vosMode ? "语言" : "Language"} value={language} onChange={(event) => setLanguage(event.target.value)}>
+              {vosMode && <option value={FOLLOW_VOS}>{zh ? "跟随 VOS" : "Follow VOS"}</option>}
               {EDITOR_LOCALES.map((code) => (
                 <option key={code} value={code}>
                   {code}
@@ -345,7 +483,16 @@ export function App() {
             </select>
           </div>
         </header>
-        {bannerShown ? (
+        {helpShown && <VosHelp zh={zh} />}
+        {projectsShown && <section className="pg-projects" aria-label={zh ? "我的文档" : "My documents"}>
+          {projects.length === 0 && <p>{zh ? "还没有已保存的文档。" : "No saved documents yet."}</p>}
+          {projects.map((project) => <div key={project.id}>
+            <button type="button" onClick={() => void useProject(project, "open")}>{project.name}</button>
+            <button type="button" onClick={() => void useProject(project, "download")}>{zh ? "下载" : "Download"}</button>
+            <button type="button" onClick={() => void useProject(project, "delete")}>{zh ? "删除" : "Delete"}</button>
+          </div>)}
+        </section>}
+        {!vosMode && bannerShown ? (
           <div className="pg-banner" role="note">
             {DESKTOP ? (
               <span>
@@ -429,10 +576,11 @@ export function App() {
             else void openFromDisk(event.dataTransfer.files);
           }}
         >
+          {writingShown && <VosWriting locale={locale} open={(file, draft) => openFile({ id: nextId(), ...file }, "docs", null, undefined, draft)} />}
           {tabs.length === 0 ? (
             <div className="pg-empty">
-              <h1>Open a file, or start a new one</h1>
-              <p>{DESKTOP ? "Files open from your computer, and Save writes them back where they came from." : "Everything stays in this browser tab. Save downloads the file back to your computer."}</p>
+              <h1>{zh && vosMode ? "打开文件或新建文档" : "Open a file, or start a new one"}</h1>
+              <p>{vosMode ? (zh ? "文档保存在当前 VOS 账户中，可从我的文档重新打开或下载。" : "Saved documents are available under My documents in your VOS account.") : DESKTOP ? "Files open from your computer, and Save writes them back where they came from." : "Everything stays in this browser tab. Save downloads the file back to your computer."}</p>
               <p className="pg-kinds">
                 {Object.values(EDITOR_LOADERS)
                   .map((entry) => `${entry.label}: ${entry.extensions.slice(0, 8).join(" ")}${entry.extensions.length > 8 ? " …" : ""}`)

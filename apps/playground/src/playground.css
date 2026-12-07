@@ -37,3 +37,54 @@ body { background: var(--bg-base, #f6f6f4); color: var(--text-primary, #1d1d1f);
   .pg-banner { background: #1c2533; border-color: #2c3a50; color: #c9d6e8; }
   .pg-banner a { color: #8cb8f5; }
 }
+
+.pg-projects {
+  max-block-size: min(40vh, 26rem);
+  overflow: auto;
+  padding: .65rem 1rem;
+  border-bottom: 1px solid #dce1e8;
+}
+
+.pg-projects > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .5rem;
+  align-items: center;
+  padding: .25rem 0;
+}
+
+.pg-writing {
+  position: absolute;
+  z-index: 5;
+  inset: 0 0 0 auto;
+  inline-size: min(43%, 27rem);
+  overflow: auto;
+  padding: 1rem;
+  background: var(--pg-bg, #fff);
+  border-inline-start: 1px solid #dce1e8;
+}
+
+.pg-writing-controls, .pg-writing form {
+  display: grid;
+  gap: .5rem;
+  margin-block-end: .75rem;
+}
+
+.pg-writing textarea {
+  min-block-size: 7rem;
+}
+
+.pg-writing pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+@media (min-width: 850px) {
+  .pg-stage:has(.pg-writing) > .pg-editor {
+    inset-inline-end: min(43%, 27rem);
+  }
+}
+
+@media (max-width: 849px) {
+  .pg-writing { inline-size: min(100%, 27rem); }
+}

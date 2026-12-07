@@ -16,6 +16,8 @@ import { safeFileName } from "./formats.ts";
 import { calculateFor, createServer, exportFile, type Services } from "./server.ts";
 import { RevisionConflict } from "./store.ts";
 import { tokenGate } from "./token-gate.ts";
+import { startWritingUpstream, writingProxy } from "./vos-writing.ts";
+import { vosDocuments, vosProjectApi, vosSubject } from "./vos.ts";
 import { editorPage } from "./widget.ts";
 
 const MIME: Record<string, string> = {
@@ -86,7 +88,7 @@ function bearerOf(request: IncomingMessage): string | null {
   return scheme?.toLowerCase() === "bearer" && value ? value : null;
 }
 
-export function startHttp(services: Services): Promise<Server> {
+export async function startHttp(services: Services): Promise<Server> {
   const { config, store } = services;
   const sessions = new Map<string, StreamableHTTPServerTransport>();
   const gate = config.auth === "oauth" ? oauthGate(services) : null;
@@ -97,6 +99,10 @@ export function startHttp(services: Services): Promise<Server> {
   const sessionOwners = new Map<string, string>();
   const local = /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(config.publicUrl);
   const distRoot = config.editorDist ? resolve(config.editorDist) : null;
+  const writer = config.vosUserinfo && process.env.MROFFICE_WRITING_URL;
+  const writingUpstream = writer && config.vosUserinfo
+    ? await startWritingUpstream(config.vosUserinfo, process.env.MROFFICE_SCHEDULER_URL ?? "http://v-scheduler:8080", 3411)
+    : null;
 
   async function handleMcp(request: IncomingMessage, response: ServerResponse): Promise<void> {
     const sessionId = request.headers["mcp-session-id"];
@@ -123,6 +129,12 @@ export function startHttp(services: Services): Promise<Server> {
         sessionTokens.set(sessionId, token);
       }
     }
+    if (config.vosUserinfo) {
+      subject = await vosSubject(request, config.vosUserinfo);
+      if (typeof sessionId === "string" && sessions.has(sessionId) && sessionOwners.get(sessionId) !== subject) {
+        return send(response, 403, { error: "MCP session belongs to another VOS user" });
+      }
+    }
     let transport = typeof sessionId === "string" ? sessions.get(sessionId) : undefined;
     let body: unknown;
     if (request.method === "POST") body = JSON.parse((await readBody(request)).toString("utf8") || "null");
@@ -133,6 +145,7 @@ export function startHttp(services: Services): Promise<Server> {
       }
       const created: StreamableHTTPServerTransport = new StreamableHTTPServerTransport({
         sessionIdGenerator: () => randomUUID(),
+        enableJsonResponse: Boolean(config.vosUserinfo),
         onsessioninitialized: (id: string): void => {
           sessions.set(id, created);
           if (subject) sessionOwners.set(id, subject);
@@ -159,7 +172,10 @@ export function startHttp(services: Services): Promise<Server> {
         })(created.onclose);
       }
       // a server reached from elsewhere does not list one person's documents to another
-      await createServer(sessionServices, { listAll: local, owner: subject }).connect(created);
+      if (config.vosUserinfo && subject) {
+        sessionServices = { ...services, store: vosDocuments(config.dataDir, subject) };
+      }
+      await createServer(sessionServices, { listAll: local || Boolean(config.vosUserinfo), owner: config.vosUserinfo ? undefined : subject }).connect(created);
       transport = created;
     }
     await transport!.handleRequest(request, response, body);
@@ -239,9 +255,18 @@ export function startHttp(services: Services): Promise<Server> {
   const server = createHttpServer(async (request, response) => {
     const url = new URL(request.url ?? "/", config.publicUrl);
     try {
+      if (writer && url.pathname.startsWith("/writing/")) return await writingProxy(request, response, url, writer);
+      if (config.vosUserinfo && url.pathname.startsWith("/api/projects")) {
+        const subject = await vosSubject(request, config.vosUserinfo);
+        const projects = vosDocuments(config.dataDir, subject);
+        return await vosProjectApi(request, response, url.pathname, projects, readBody, send, config.maxFileBytes);
+      }
+      if (config.vosUserinfo && url.pathname.startsWith("/_mcp/") && url.pathname !== "/_mcp/health") {
+        return send(response, 404, "not found");
+      }
       if (url.pathname === "/mcp") return await handleMcp(request, response);
       // a liveness answer only: a shared server says nothing about what it holds
-      if (url.pathname === "/_mcp/health") return send(response, 200, local ? { ok: true, documents: store.list().length } : { ok: true });
+      if (url.pathname === "/_mcp/health") return send(response, 200, local && !config.vosUserinfo ? { ok: true, documents: store.list().length } : { ok: true });
       if (gate && (url.pathname === "/.well-known/oauth-protected-resource" || url.pathname === "/.well-known/oauth-protected-resource/mcp")) {
         return send(response, 200, gate.metadata, { "access-control-allow-origin": "*", "cache-control": "public, max-age=300" });
       }
@@ -304,7 +329,11 @@ export function startHttp(services: Services): Promise<Server> {
     setInterval(sweep, 3600_000).unref();
   }
   return new Promise((resolveListen, reject) => {
-    server.once("error", reject);
+    server.once("close", () => { writingUpstream?.close(); });
+    server.once("error", (error) => {
+      writingUpstream?.close();
+      reject(error);
+    });
     server.listen(config.port, config.listenHost, () => resolveListen(server));
   });
 }

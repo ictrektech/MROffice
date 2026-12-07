@@ -1,0 +1,10 @@
+routers:
+  - id: editors
+    kind: page
+    title: {zh-CN: 文档编辑, en: Editors}
+    icon: lucide:files
+    order: 201
+    iframe-src: /app/com.ictrek.mroffice/?v=__APP_VERSION__
+    embed: true
+    entry-point: true
+    keep-alive: true

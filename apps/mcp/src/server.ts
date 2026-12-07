@@ -35,10 +35,12 @@ export interface Services {
 }
 
 export function viewUrl(config: Config, doc: { id: string; token: string }): string {
+  if (config.vosUserinfo) return "/app/com.ictrek.mroffice/";
   return `${config.publicUrl}/_mcp/view/${doc.id}?t=${encodeURIComponent(doc.token)}`;
 }
 
 export function fileUrl(config: Config, doc: { id: string; token: string }, format: string): string {
+  if (config.vosUserinfo) return `/app/com.ictrek.mroffice/api/projects/${doc.id}/download`;
   return `${config.publicUrl}/_mcp/file/${doc.id}?t=${encodeURIComponent(doc.token)}&format=${encodeURIComponent(format)}`;
 }
 
@@ -147,11 +149,12 @@ export function createServer(services: Services, options: ServerOptions = {}): M
       instructions:
         "MR Office's editors for documents, spreadsheets and PDFs. Use create_document or open_document to put a document in front of the person; " +
         "they can edit it in the editor shown in the conversation (or at the link the tool returns). Before relying on a document's content, " +
-        "call get_document: the person may have changed it. render_page shows a page as an image so you can check the layout. " +
-        "export_document gives the file (Word .docx, Markdown, CSV ...).",
+        "call get_document: the person may have changed it. " +
+        (config.vosUserinfo ? "export_document gives a file in a supported native format." :
+          "render_page shows a page as an image so you can check the layout. export_document gives the file (Word .docx, Markdown, CSV ...)."),
     },
   );
-  const hostShowsViews = () => Boolean(getUiCapability(server.server.getClientCapabilities())?.mimeTypes?.includes(RESOURCE_MIME_TYPE));
+  const hostShowsViews = () => !config.vosUserinfo && Boolean(getUiCapability(server.server.getClientCapabilities())?.mimeTypes?.includes(RESOURCE_MIME_TYPE));
 
   // ------------------------------------------------------------ the view
   const resourceMeta = () => ({
@@ -162,7 +165,7 @@ export function createServer(services: Services, options: ServerOptions = {}): M
       ...(config.uiDomain ? { domain: config.uiDomain } : {}),
     },
   });
-  registerAppResource(server, "MR Office editor", VIEW_URI, { description: "The MR Office editor for one document", _meta: resourceMeta() }, async () => ({
+  if (!config.vosUserinfo) registerAppResource(server, "MR Office editor", VIEW_URI, { description: "The MR Office editor for one document", _meta: resourceMeta() }, async () => ({
     contents: [{ uri: VIEW_URI, mimeType: RESOURCE_MIME_TYPE, text: await editorPage(config, { kind: "app" }), _meta: resourceMeta() }],
   }));
 
@@ -183,7 +186,7 @@ export function createServer(services: Services, options: ServerOptions = {}): M
       preview,
     ];
     const content: ContentBlock[] = [{ type: "text", text: lines.join("\n") }];
-    if (!views) {
+    if (!views && !config.vosUserinfo) {
       // a host that shows no view still lets the model (and, in most, the
       // person) see the document as the editor draws it
       try {
@@ -196,7 +199,7 @@ export function createServer(services: Services, options: ServerOptions = {}): M
     return { content, structuredContent: { document: { ...summary(doc), viewUrl: link } } };
   }
 
-  const viewMeta = { ui: { resourceUri: VIEW_URI } };
+  const viewMeta = config.vosUserinfo ? {} : { ui: { resourceUri: VIEW_URI } };
 
   // ------------------------------------------------------------ tools the model calls
   registerAppTool(
@@ -349,7 +352,7 @@ export function createServer(services: Services, options: ServerOptions = {}): M
     },
   );
 
-  server.registerTool(
+  if (!config.vosUserinfo) server.registerTool(
     "render_page",
     {
       title: "Render a page as an image",
@@ -381,6 +384,7 @@ export function createServer(services: Services, options: ServerOptions = {}): M
         "The document as a file: docx (Word), md, html or mrdoc for documents; xlsx (Excel), csv or mrsheet for spreadsheets; pptx (PowerPoint) or mrslides for presentations; pdf for a PDF. " +
         (services.account
           ? "Word, Excel and PowerPoint files are written by MR Office's engine and need the person signed in (sign_in). "
+          : config.vosUserinfo ? "The VOS deployment supports native files, Markdown and CSV without an external conversion engine. "
           : "Word, Excel and PowerPoint files are written by MR Office's engine as the signed-in person. ") +
         "Returns the file and a download link for the person.",
       inputSchema: { id: z.string(), format: z.enum(["docx", "xlsx", "pptx", "md", "html", "mrdoc", "csv", "mrsheet", "mrslides", "pdf"]).optional() },
@@ -389,11 +393,15 @@ export function createServer(services: Services, options: ServerOptions = {}): M
     async ({ id, format }) => {
       try {
         const doc = own(id);
-        const file = await exportFile(services, doc, format ?? doc.format);
-        const link = fileUrl(config, doc, file.format);
+        const currentFormat = extensionOf(doc.current.name);
+        const requestedFormat = format ?? (config.vosUserinfo ? currentFormat : doc.format);
+        const file = config.vosUserinfo && requestedFormat === currentFormat
+          ? { name: doc.current.name, bytes: doc.bytes, format: currentFormat, mime: FORMATS[currentFormat]?.mime ?? "application/octet-stream" }
+          : await exportFile(services, doc, requestedFormat);
+        const link = config.vosUserinfo && file.format !== currentFormat ? undefined : fileUrl(config, doc, file.format);
         return {
           content: [
-            { type: "text", text: `${file.name} (${file.bytes.byteLength} bytes, revision ${doc.current.rev}). The person can download it here: ${link}` },
+            { type: "text", text: `${file.name} (${file.bytes.byteLength} bytes, revision ${doc.current.rev}).${link ? ` The person can download it here: ${link}` : ""}` },
             { type: "resource", resource: { uri: `mroffice-mcp://documents/${doc.id}/revisions/${doc.current.rev}/${encodeURIComponent(file.name)}`, mimeType: file.mime, blob: Buffer.from(file.bytes).toString("base64") } },
           ],
           structuredContent: { document: summary(doc), file: { name: file.name, format: file.format, bytes: file.bytes.byteLength, downloadUrl: link } },
@@ -576,6 +584,9 @@ export async function exportFile(services: Services, doc: StoredDocument, format
   const encoder = new TextEncoder();
   const named = (ext: string, bytes: Uint8Array): ExportedFile => ({ name: `${doc.title}.${ext}`, format: ext, mime: FORMATS[ext]?.mime ?? "application/octet-stream", bytes });
   const kind = FORMATS[extension]?.kind;
+  if (services.config.vosUserinfo && (["docx", "xlsx", "pptx"].includes(format) || (format === "mrdoc" && extension !== "mrdoc"))) {
+    throw new Error("This conversion is unavailable in VOS. Export the native file or use a supported text format.");
+  }
   if (format === "pdf") {
     if (extension !== "pdf") throw new Error("PDF export of documents and spreadsheets is not in this version; docx, md or csv are.");
     return named("pdf", doc.bytes);

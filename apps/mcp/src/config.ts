@@ -40,7 +40,8 @@ export interface Config {
    * Office (RFC 9728 metadata, 401 with WWW-Authenticate otherwise), and
    * converts with each caller's own token: a hosted server. `none`: one
    * person's own machine. */
-  readonly auth: "none" | "oauth";
+  readonly auth: "none" | "oauth" | "vos";
+  readonly vosUserinfo?: string;
   /** open_document may fetch from loopback and private addresses (local development only). */
   readonly allowPrivateUrls: boolean;
   /** Documents nobody saved for this many days are removed (null: kept). */
@@ -95,7 +96,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     throw new Error(`MROFFICE_MCP_ENGINE=${engineKind} is not one this server knows (account, none, local-dev)`);
   }
   const auth = (env.MROFFICE_MCP_AUTH || "none") as Config["auth"];
-  if (auth !== "none" && auth !== "oauth") throw new Error(`MROFFICE_MCP_AUTH=${auth} is not one this server knows (none, oauth)`);
+  if (!["none", "oauth", "vos"].includes(auth)) throw new Error(`Unsupported MROFFICE_MCP_AUTH: ${auth}`);
+  const vosUserinfo = auth === "vos" ? env.VOS_OIDC_USERINFO_URL : undefined;
+  if (auth === "vos" && (!vosUserinfo || engine.kind !== "none")) {
+    throw new Error("VOS mode requires VOS_OIDC_USERINFO_URL and MROFFICE_MCP_ENGINE=none");
+  }
   if (auth === "oauth" && engine.kind !== "account") throw new Error("MROFFICE_MCP_AUTH=oauth needs the account engine (MROFFICE_MCP_ENGINE=account)");
   return {
     listenHost: env.MROFFICE_MCP_LISTEN_HOST || "127.0.0.1",
@@ -111,6 +116,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     maxFileBytes: Number(env.MROFFICE_MCP_MAX_FILE_BYTES || 20 * 1024 * 1024),
     allowPrivateUrls: env.MROFFICE_MCP_ALLOW_PRIVATE_URLS === "1",
     auth,
+    vosUserinfo,
     retentionDays: positive(env.MROFFICE_MCP_RETENTION_DAYS) ?? null,
     maxDocumentsPerPerson: positive(env.MROFFICE_MCP_MAX_DOCUMENTS_PER_PERSON) ?? 200,
     renderConcurrency: positive(env.MROFFICE_MCP_RENDER_CONCURRENCY) ?? 2,
