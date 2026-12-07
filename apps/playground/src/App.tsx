@@ -15,6 +15,7 @@ import { useToast } from "@mrnote/core/web/hooks/use-toast.ts";
 
 import { clearVosToken, projectRequest, writingRequest, vosMode, vosPlatform, type DraftReference, type Project } from "./vos";
 import { VosHelp } from "./VosHelp";
+import { readSharedFile, saveSharedFile, SharedPresence, VosShared, type SharedFile } from "./VosShared";
 import { VosWriting } from "./VosWriting";
 import { desktopBridge, refusedMessage } from "./desktop";
 import { EDITOR_LOADERS, type EditorId } from "./editors.generated";
@@ -26,12 +27,14 @@ interface OpenTab {
   readonly file: LocalFile;
   readonly editor: EditorId;
   dirty: boolean;
+  editCount?: number;
   /** In the desktop app: the file on the computer that Save writes to. */
   readonly handle?: string | null;
   /** The name of that file, when it is not the one the tab opened with. */
   readonly title?: string;
   readonly project?: Project;
   readonly draft?: DraftReference;
+  readonly shared?: SharedFile;
 }
 
 const LOCALE_KEY = vosMode ? "mroffice-vos:language" : "mrnote-editors:locale";
@@ -116,6 +119,7 @@ export function App() {
   const locale = language === FOLLOW_VOS ? resolveLocale(platformLocale) : language;
   const zh = locale.startsWith("zh");
   const [helpShown, setHelpShown] = useState(false);
+  const [sharedShown, setSharedShown] = useState(false);
   const [writingShown, setWritingShown] = useState(false);
   const [projectsShown, setProjectsShown] = useState(false);
   const [projects, setProjects] = useState<Project[]>([]);
@@ -180,6 +184,7 @@ export function App() {
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
   }, []);
+  const sharedSaves = useRef(new Set<string>());
   const savers = useRef(new Map<string, () => Promise<SavedFile> | SavedFile>());
   const input = useRef<HTMLInputElement>(null);
   const tabsNow = useRef(tabs);
@@ -222,6 +227,7 @@ export function App() {
         setProjects([]);
         setProjectsShown(false);
         setWritingShown(false);
+        setSharedShown(false);
         setAlternative(null);
         setNotice(null);
         setNoticeLink(null);
@@ -241,7 +247,7 @@ export function App() {
     };
   }, []);
 
-  const openFile = useCallback((file: LocalFile, chosen?: EditorId, handle?: string | null, project?: Project, draft?: DraftReference) => {
+  const openFile = useCallback((file: LocalFile, chosen?: EditorId, handle?: string | null, project?: Project, draft?: DraftReference, shared?: SharedFile) => {
     const editors = editorsFor(file.name);
     const editor = chosen ?? editors[0];
     if (!editor) {
@@ -249,9 +255,9 @@ export function App() {
       else setNotice(`No editor here opens ${file.name}.`);
       return;
     }
-    setTabs((current) => [...current, { file, editor, dirty: false, handle: handle ?? null, project, draft }]);
+    setTabs((current) => [...current, { file, editor, dirty: false, handle: handle ?? null, project, draft, shared }]);
     setActive(file.id);
-    const other = editors.find((id) => id !== editor);
+    const other = shared ? undefined : editors.find((id) => id !== editor);
     // (the other editor's tab saves through the Save dialog: it may write another kind of file)
     setAlternative(other ? { file: { ...file, id: nextId() }, editor: other } : null);
     setNoticeLink(null);
@@ -285,11 +291,15 @@ export function App() {
 
   const save = useCallback(async (tabId: string | null, saveAs = false) => {
     if (!tabId) return;
+    const beforeSave = tabsNow.current.find((entry) => entry.file.id === tabId);
+    const sharedSave = Boolean(beforeSave?.shared);
+    if (sharedSaves.current.has(tabId)) return;
     const saver = savers.current.get(tabId);
     if (!saver) {
       setNotice("This editor has nothing to save yet.");
       return;
     }
+    if (sharedSave) sharedSaves.current.add(tabId);
     try {
       const saved = await saver();
       if (DESKTOP) {
@@ -306,6 +316,15 @@ export function App() {
       const data = saved.bytes instanceof Blob ? saved.bytes : new Blob([saved.bytes as BlobPart], { type: saved.type });
       if (vosMode) {
         const tab = tabsNow.current.find((entry) => entry.file.id === tabId);
+        if (tab?.shared) {
+          const shared = tab.shared;
+          const stored = await saveSharedFile(shared, data);
+          setTabs((current) => current.map((entry) => entry.file.id === tabId
+            ? { ...entry, dirty: entry.editCount !== beforeSave?.editCount, shared: { ...shared, revision: stored.revision } }
+            : entry));
+          setNotice(zh ? "已保存到公共目录。" : "Saved to the public directory.");
+          return;
+        }
         if (tab?.draft) {
           const draft = tab.draft;
           const { documentMarkdown, parseMrdoc } = await import("../../mcp/src/formats");
@@ -341,7 +360,11 @@ export function App() {
       setNoticeLink(null);
       setNotice(`Saved ${saved.name} to your downloads.`);
     } catch (error) {
-      setNotice(error instanceof Error ? error.message : String(error));
+      setNotice(zh && sharedSave && (error as { status?: number }).status === 409
+        ? "公共文件已有新版本。可先下载当前副本，再重新打开文件。"
+        : error instanceof Error ? error.message : String(error));
+    } finally {
+      if (sharedSave) sharedSaves.current.delete(tabId);
     }
   }, [zh]);
 
@@ -451,6 +474,40 @@ export function App() {
     }
   }
 
+  async function openShared(location: Pick<SharedFile, "directory" | "path">, name: string, signal?: AbortSignal, replace?: OpenTab) {
+    if (!replace) {
+      const existing = tabsNow.current.find(({ shared }) => shared?.directory === location.directory && shared.path === location.path);
+      if (existing) {
+        setActive(existing.file.id);
+        setSharedShown(false);
+        return;
+      }
+    }
+    const { bytes, revision, writable } = await readSharedFile(location, signal);
+    if (!writable) throw new Error(zh ? "公共目录已改为只读。" : "The public directory is now read-only.");
+    const file = { id: nextId(), bytes, name };
+    const shared = { ...location, revision, session: crypto.randomUUID() };
+    if (replace) {
+      if (!tabsNow.current.some((entry) => entry.file.id === replace.file.id)) return;
+      setTabs((current) => current.map((entry) => entry.file.id === replace.file.id ? { ...replace, file, shared, dirty: false } : entry));
+      setActive(file.id);
+    } else {
+      openFile(file, undefined, null, undefined, undefined, shared);
+      setSharedShown(false);
+    }
+  }
+
+  async function downloadSharedCopy(tab: OpenTab) {
+    try {
+      const saved = await savers.current.get(tab.file.id)?.();
+      if (!saved) return;
+      const data = saved.bytes instanceof Blob ? saved.bytes : new Blob([saved.bytes as BlobPart], { type: saved.type });
+      await browserDownloadHost.saveFile({ name: saved.name, type: saved.type, data });
+    } catch (error) {
+      setNotice(String(error));
+    }
+  }
+
   const accept = useMemo(() => Object.values(EDITOR_LOADERS).flatMap((entry) => entry.extensions).join(","), []);
 
   return (
@@ -476,7 +533,8 @@ export function App() {
             </button>
             <input ref={input} type="file" multiple hidden accept={accept} onChange={(event) => void openFromDisk(event.target.files).finally(() => (event.target.value = ""))} />
             {vosMode && <button type="button" aria-expanded={projectsShown} onClick={() => void showProjects()}>{zh ? "我的文档" : "My documents"}</button>}
-            {vosMode && <button type="button" aria-expanded={writingShown} onClick={() => setWritingShown(!writingShown)}>{zh ? "专利与软著" : "Patents & copyright"}</button>}
+            {vosMode && <button type="button" aria-expanded={sharedShown} onClick={() => { setSharedShown(!sharedShown); setWritingShown(false); }}>{zh ? "公共文件" : "Public files"}</button>}
+            {vosMode && <button type="button" aria-expanded={writingShown} onClick={() => { setWritingShown(!writingShown); setSharedShown(false); }}>{zh ? "专利与软著" : "Patents & copyright"}</button>}
             {vosMode && <button type="button" aria-expanded={helpShown} onClick={() => setHelpShown(!helpShown)}>{zh ? "帮助与 API" : "Help & API"}</button>}
             <select aria-label={zh && vosMode ? "语言" : "Language"} value={language} onChange={(event) => setLanguage(event.target.value)}>
               {vosMode && <option value={FOLLOW_VOS}>{zh ? "跟随 VOS" : "Follow VOS"}</option>}
@@ -581,7 +639,8 @@ export function App() {
             else void openFromDisk(event.dataTransfer.files);
           }}
         >
-          {writingShown && <VosWriting locale={locale} open={(file, draft) => openFile({ id: nextId(), ...file }, "docs", null, undefined, draft)} />}
+          {sharedShown && <VosShared zh={zh} close={() => setSharedShown(false)} open={openShared} />}
+          {writingShown && <VosWriting locale={locale} close={() => setWritingShown(false)} open={(file, draft) => openFile({ id: nextId(), ...file }, "docs", null, undefined, draft)} />}
           {tabs.length === 0 ? (
             <div className="pg-empty">
               <h1>{zh && vosMode ? "打开文件或新建文档" : "Open a file, or start a new one"}</h1>
@@ -597,6 +656,13 @@ export function App() {
             const Editor = editorComponent(tab.editor);
             return (
               <section key={tab.file.id} className="pg-editor" hidden={tab.file.id !== active}>
+                {tab.shared && <SharedPresence file={tab.shared} dirty={tab.dirty} zh={zh}
+                  copy={() => void downloadSharedCopy(tab)}
+                  reload={() => {
+                    if (!tab.dirty || window.confirm(zh ? "重新打开会放弃尚未保存的编辑。继续？" : "Reopening discards unsaved changes. Continue?")) {
+                      void openShared(tab.shared!, tab.file.name, undefined, tab).catch((error) => setNotice(String(error)));
+                    }
+                  }} />}
                 <Suspense fallback={<div className="pg-loading">Loading the {EDITOR_LOADERS[tab.editor].label} editor…</div>}>
                   <Editor
                     file={tab.file}
@@ -607,7 +673,9 @@ export function App() {
                       };
                     }}
                     onSaveRequest={() => void save(tab.file.id)}
-                    onDirty={() => setTabs((current) => current.map((entry) => (entry.file.id === tab.file.id && !entry.dirty ? { ...entry, dirty: true } : entry)))}
+                    onDirty={() => setTabs((current) => current.map((entry) => (entry.file.id !== tab.file.id ? entry
+                      : entry.shared ? { ...entry, dirty: true, editCount: (entry.editCount ?? 0) + 1 }
+                      : entry.dirty ? entry : { ...entry, dirty: true })))}
                   />
                 </Suspense>
               </section>

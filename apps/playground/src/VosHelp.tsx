@@ -21,6 +21,25 @@ export function VosHelp({ zh }: { zh: boolean }) {
     </ul>
     <p><code>{'curl -H "Authorization: Bearer $VOS_ACCESS_TOKEN" https://<vos-host>/app/com.ictrek.mroffice/api/projects'}</code></p>
     <p>{zh ? "错误返回 JSON {error}。400 参数错误，401 需重新登录，404 文档不存在，405 请求方法不支持，409 请重新打开文档，413 文件太大，503 VOS 身份服务暂不可用。" : "Errors return JSON {error}. 400 Invalid parameters, 401 Sign in again, 404 Project missing, 405 Unsupported method, 409 Reopen the project, 413 File too large, 503 VOS identity service unavailable."}</p>
+    <h3>{zh ? "公共文件与编辑状态" : "Public files and editing status"}</h3>
+    <p>{zh
+      ? "点击公共文件，选择 VOS 已授权的目录。只读目录可下载副本，读写目录可打开并保存。支持 UTF-8 的 .mrdoc、.mrsheet、.mrslides（及其 .json 变体）、.md、.markdown、.txt，文件和编码后的保存请求不超过 2 MiB。"
+      : "Open Public files and select a directory you can access in VOS. Download from read-only directories, or open and save with read/write access. Supports UTF-8 .mrdoc, .mrsheet, .mrslides (including their .json variants), .md, .markdown, and .txt. Files and encoded save requests are limited to 2 MiB."}</p>
+    <p>{zh
+      ? "已打开与正在编辑的其他用户约每 2.5 秒刷新；编辑表示有未保存的改动。若文件已有新版本，先下载当前副本，再重新打开。"
+      : "The file bar refreshes about every 2.5 seconds and shows who has the file open or has unsaved changes. If a newer version is available, download your current copy, then reopen the file."}</p>
+    <p><code>/app/com.ictrek.mroffice/api/shared</code>. {zh
+      ? "使用同一应用 Bearer 令牌。除目录列表外，传目录 id 为 directory，以及 URL 编码的相对 path；目录根路径为空。"
+      : "Use the same app bearer token. Except for the directory list, pass the directory id as directory and the URL-encoded relative path. Use an empty path for the directory root."}</p>
+    <ul>
+      <li><code>GET /</code> → <code>{"{directories:[{id,name,writable}]}"}</code>. {zh ? "最多 1,000 个已授权目录。" : "Up to 1,000 authorized directories."}</li>
+      <li><code>GET /entries</code> → <code>{"{entries:[{name,folder,size}]}"}</code>. {zh ? "名称、是否为文件夹、字节数。" : "Name, whether it is a folder, and size in bytes."}</li>
+      <li><code>GET /file</code> → <code>application/octet-stream</code>. {zh ? "原始字节，X-File-Revision 为 SHA-256，X-File-Writable 为 true/false。" : "Original bytes, X-File-Revision is SHA-256, X-File-Writable is true/false."}</li>
+      <li><code>PUT /file</code> → <code>{"{revision}"}</code>. {zh ? "读写权限下传入原始 UTF-8 字节及 If-Match 中的上一版本摘要。" : "Requires write access. Send UTF-8 bytes and the prior digest in If-Match."}</li>
+      <li><code>POST /presence</code> → <code>{"{people:[{name,state}],revision,writable}"}</code>. {zh ? "JSON {session,state} 不超过 256 字节。session 为 UUID 或 8–64 位字母、数字、连字符。state 为 open、editing 或 closed。约 2.5 秒轮询，15 秒过期。返回其他用户的 open/editing、最近摘要或 null、当前写权限。" : "Send JSON {session,state} up to 256 bytes. Use a UUID or 8–64 letters, digits, and hyphens for session. State is open, editing, or closed. Poll every 2.5 seconds; presence expires after 15 seconds. Returns other users as open/editing, the latest digest or null, and current write access."}</li>
+    </ul>
+    <p><code>{'curl -H "Authorization: Bearer $VOS_ACCESS_TOKEN" "https://<vos-host>/app/com.ictrek.mroffice/api/shared/file?directory=<id>&path=Notes.mrdoc"'}</code></p>
+    <p>{zh ? "错误返回 {error}。400 参数无效，401 需登录，403 无权限，404 文件不存在，405 方法不支持，409 文件有新版本，413 过大，415 格式或编码不支持，500/502 服务异常，503 VOS 暂不可用。" : "Errors return {error}. 400 invalid input, 401 sign in, 403 forbidden, 404 file missing, 405 unsupported method, 409 newer revision, 413 too large, 415 unsupported format or encoding, 500/502 service error, 503 VOS unavailable."}</p>
     <h3>MCP</h3>
     <p><code>/app/com.ictrek.mroffice/mcp</code> · <code>http://mroffice:3410/mcp</code></p>
     <p>{zh

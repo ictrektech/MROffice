@@ -46,7 +46,11 @@ async function readEvents(stream: Response, onEvent: (event: StreamEvent) => voi
   }
 }
 
-export function VosWriting({ locale, open }: { locale: string; open: (file: Pick<LocalFile, "name" | "bytes">, draft: DraftReference) => void }) {
+export function VosWriting({ locale, open, close }: {
+  locale: string;
+  open: (file: Pick<LocalFile, "name" | "bytes">, draft: DraftReference) => void;
+  close: () => void;
+}) {
   const zh = locale.startsWith("zh");
   const t = (cn: string, en: string) => zh ? cn : en;
   const [models, setModels] = useState<Array<{ id: string; name: string }>>([]);
@@ -129,6 +133,10 @@ export function VosWriting({ locale, open }: { locale: string; open: (file: Pick
   }
 
   return <aside className="pg-writing" aria-label={t("专利与软著写作", "Patent and copyright drafting")}>
+    <header className="pg-writing-header">
+      <h2>{t("专利与软著", "Patents & copyright")}</h2>
+      <button type="button" className="pg-panel-close" onClick={close} aria-label={t("关闭写作侧栏", "Close drafting panel")}>×</button>
+    </header>
     <div className="pg-writing-controls">
       <label>{t("V-Scheduler 模型", "V-Scheduler model")}
         <select value={model} disabled={busy || !models.length} onChange={(event) => {
@@ -142,19 +150,24 @@ export function VosWriting({ locale, open }: { locale: string; open: (file: Pick
           {models.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
         </select>
       </label>
-      <select value={skill} onChange={(event) => setSkill(event.target.value as Skill)} disabled={busy} aria-label={t("写作流程", "Writing workflow")}>
-        {Object.entries(workflows).map(([key, label]) => <option key={key} value={key}>{label[zh ? 0 : 1]}</option>)}
-      </select>
-      <button type="button" disabled={busy} onClick={() => void start()}>{t("新建写作项目", "New drafting project")}</button>
-      <select aria-label={t("已有写作项目", "Existing drafting projects")} value={session?.id ?? ""} disabled={busy} onChange={(event) => {
-        const selected = sessions.find((item) => item.id === event.target.value);
-        if (selected) void run((signal) => load(selected, signal));
-      }}>
-        <option value="" disabled>{t("打开已有项目", "Open existing project")}</option>
-        {sessions.map((item) => <option key={item.id} value={item.id}>{item.title}</option>)}
-      </select>
+      <label>{t("写作流程", "Writing workflow")}
+        <select value={skill} onChange={(event) => setSkill(event.target.value as Skill)} disabled={busy} aria-label={t("写作流程", "Writing workflow")}>
+          {Object.entries(workflows).map(([key, label]) => <option key={key} value={key}>{label[zh ? 0 : 1]}</option>)}
+        </select>
+      </label>
+      <button type="button" className="pg-panel-primary" disabled={busy} onClick={() => void start()}>{t("新建写作项目", "New drafting project")}</button>
+      {sessions.length > 0 && <label>{t("已有项目", "Existing projects")}
+        <select aria-label={t("已有写作项目", "Existing drafting projects")} value={session?.id ?? ""} disabled={busy} onChange={(event) => {
+          const selected = sessions.find((item) => item.id === event.target.value);
+          if (selected) void run((signal) => load(selected, signal));
+        }}>
+          <option value="" disabled>{t("打开已有项目", "Open existing project")}</option>
+          {sessions.map((item) => <option key={item.id} value={item.id}>{item.title}</option>)}
+        </select>
+      </label>}
     </div>
-    {session && <>
+    {session && <div className="pg-writing-session">
+      <h3>{session.title}</h3>
       <label>{t("上传材料（软著可上传源码 ZIP）", "Upload materials (source ZIP for software copyright)")}
         <input type="file" multiple disabled={busy} onChange={(event) => {
           const files = Array.from(event.target.files ?? []);
@@ -182,9 +195,13 @@ export function VosWriting({ locale, open }: { locale: string; open: (file: Pick
           setPrompt("");
         });
       }}>
-        <textarea aria-label={t("写作要求", "Drafting instructions")} value={prompt} onChange={(event) => setPrompt(event.target.value)} disabled={busy} />
-        <button disabled={busy || !model || !prompt.trim()}>{t("生成或修订", "Generate or revise")}</button>
-        <button type="button" disabled={!busy} onClick={() => operation.current?.abort()}>{t("取消请求", "Cancel request")}</button>
+        <label>{t("写作要求", "Drafting instructions")}
+          <textarea aria-label={t("写作要求", "Drafting instructions")} value={prompt} onChange={(event) => setPrompt(event.target.value)} disabled={busy} />
+        </label>
+        <div className="pg-panel-actions">
+          <button className="pg-panel-primary" disabled={busy || !model || !prompt.trim()}>{t("生成或修订", "Generate or revise")}</button>
+          {busy && <button type="button" onClick={() => operation.current?.abort()}>{t("取消请求", "Cancel request")}</button>}
+        </div>
       </form>
       <button type="button" disabled={!draft?.blocks.length || busy} onClick={openDraft}>{t("在文档编辑器打开草稿", "Open draft in editor")}</button>
       <button type="button" disabled={busy} onClick={() => {
@@ -204,7 +221,7 @@ export function VosWriting({ locale, open }: { locale: string; open: (file: Pick
         await load(session, signal);
       })}>{t("重建软著正式文件", "Rebuild copyright deliverables")}</button>}
       {outputs.map((output) => <button type="button" disabled={busy} key={output.path} onClick={() => void run((signal) => download(output, signal))}>{output.path.split("/").at(-1)}</button>)}
-    </>}
+    </div>}
     {busy && <p role="status">{t("正在处理…", "Working…")}</p>}
     {modelError && <p role="alert">{modelError}</p>}
     {error && <p role="alert">{error}</p>}

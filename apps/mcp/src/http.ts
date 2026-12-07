@@ -17,6 +17,7 @@ import { calculateFor, createServer, exportFile, type Services } from "./server.
 import { RevisionConflict } from "./store.ts";
 import { tokenGate } from "./token-gate.ts";
 import { startWritingUpstream, writingProxy } from "./vos-writing.ts";
+import { createSharedApi } from "./vos-shared.ts";
 import { vosDocuments, vosProjectApi, vosSubject } from "./vos.ts";
 import { editorPage } from "./widget.ts";
 
@@ -99,6 +100,7 @@ export async function startHttp(services: Services): Promise<Server> {
   const sessionOwners = new Map<string, string>();
   const local = /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(config.publicUrl);
   const distRoot = config.editorDist ? resolve(config.editorDist) : null;
+  const shared = config.vosUserinfo ? createSharedApi(config.vosUserinfo, send, readBody) : null;
   const writer = config.vosUserinfo && process.env.MROFFICE_WRITING_URL;
   const writingUpstream = writer && config.vosUserinfo
     ? await startWritingUpstream(config.vosUserinfo, process.env.MROFFICE_SCHEDULER_URL ?? "http://v-scheduler:8080", 3411)
@@ -255,6 +257,7 @@ export async function startHttp(services: Services): Promise<Server> {
   const server = createHttpServer(async (request, response) => {
     const url = new URL(request.url ?? "/", config.publicUrl);
     try {
+      if (shared && (url.pathname === "/api/shared" || url.pathname.startsWith("/api/shared/"))) return await shared(request, response, url);
       if (writer && url.pathname.startsWith("/writing/")) return await writingProxy(request, response, url, writer);
       if (config.vosUserinfo && url.pathname.startsWith("/api/projects")) {
         const subject = await vosSubject(request, config.vosUserinfo);

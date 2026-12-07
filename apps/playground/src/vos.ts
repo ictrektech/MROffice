@@ -66,7 +66,7 @@ export async function vosRequest(url: string, options?: RequestInit): Promise<Re
   if (!response.ok) {
     if (response.status === 401) clearVosToken();
     const result = await response.json().catch(() => null);
-    throw new Error(result?.error ?? result?.detail ?? `Request failed (${response.status})`);
+    throw Object.assign(new Error(result?.error ?? result?.detail ?? `Request failed (${response.status})`), { status: response.status });
   }
   return response;
 }

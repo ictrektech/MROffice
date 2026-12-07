@@ -9,7 +9,7 @@ function problem(status: number, message: string): Error {
   return Object.assign(new Error(message), { status });
 }
 
-export async function vosSubject(request: IncomingMessage, userinfo: string): Promise<string> {
+export async function vosIdentity(request: IncomingMessage, userinfo: string) {
   const token = request.headers.authorization?.match(/^Bearer ([^\s,]+)$/i)?.[1];
   if (!token) throw problem(401, "VOS access token required");
   let response: Response;
@@ -32,7 +32,16 @@ export async function vosSubject(request: IncomingMessage, userinfo: string): Pr
   if ((typeof subject !== "string" || !subject.trim()) && !Number.isSafeInteger(subject)) {
     throw problem(401, "VOS identity is missing its user ID");
   }
-  return createHash("sha256").update(`vos-oidc\0${subject}`).digest("hex");
+  const id = String(subject);
+  const name = [claims.nickname, claims.preferred_username, claims.name].find(
+    (value) => typeof value === "string" && value.trim(),
+  );
+  return { id, name: typeof name === "string" ? name.trim().slice(0, 100) : id, token };
+}
+
+export async function vosSubject(request: IncomingMessage, userinfo: string): Promise<string> {
+  const { id } = await vosIdentity(request, userinfo);
+  return createHash("sha256").update(`vos-oidc\0${id}`).digest("hex");
 }
 
 export function vosDocuments(dataDir: string, subject: string): DocumentStore {

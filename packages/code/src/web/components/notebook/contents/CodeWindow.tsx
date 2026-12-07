@@ -1697,6 +1697,7 @@ export default function CodeWindow({
   guestDemoConsoleOpen = false,
   guestDemoConsoleEntries,
   onGuestSaveRequest,
+  onGuestEdit,
   onGuestAiRequest,
   snippet,
 }: {
@@ -1767,6 +1768,7 @@ export default function CodeWindow({
    * in the window either way; this only adds the host's own follow-up.
    */
   onGuestSaveRequest?: () => void;
+  onGuestEdit?: () => void;
   /** Guest only: the AI button asks for an account through this. */
   onGuestAiRequest?: () => void;
 }) {
@@ -13830,13 +13832,14 @@ export default function CodeWindow({
   // A member typed here: a LaTeX main file whose project this file is in
   // (another window) or this file itself may compile when typing pauses.
   const announceCodeEdit = useCallback(() => {
+    if (guestMode) onGuestEdit?.();
     notifyCodeWindowEdit({
       notebookId: workspaceNotebookId || undefined,
       pageId,
       path: workspacePathRef.current,
     });
     if (languageRef.current === "latex") noteLatexEdit();
-  }, [noteLatexEdit, pageId, workspaceNotebookId]);
+  }, [guestMode, noteLatexEdit, onGuestEdit, pageId, workspaceNotebookId]);
   const handleCodeMirrorContentChange = useCallback(
     (next: string, change?: { readonly replayed: boolean }) => {
       if (codeEditorReadOnly || !codeMayAuthorRef.current) return;

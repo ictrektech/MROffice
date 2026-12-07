@@ -25,7 +25,7 @@ export function languageForFile(name: string): string {
   return languageForExtension(extensionOf(name)) ?? (/\.(md|markdown)$/i.test(name) ? "markdown" : "plaintext");
 }
 
-export function CodeEditor({ file, registerSave, onSaveRequest }: EditorProps) {
+export function CodeEditor({ file, registerSave, onSaveRequest, onDirty }: EditorProps) {
   // The window names its file after its page: the file's own name, without
   // its extension (the language gives that back). Two windows on files of the
   // same name are told apart by their window id.
@@ -48,6 +48,7 @@ export function CodeEditor({ file, registerSave, onSaveRequest }: EditorProps) {
       initialCode={initial.current}
       initialLanguage={languageForFile(file.name)}
       onGuestSaveRequest={onSaveRequest}
+      onGuestEdit={onDirty}
     />
   );
 }
