@@ -199,6 +199,7 @@ export function App() {
   useEffect(() => {
     if (!vosMode) return;
     let disposed = false;
+    let receivedLocale = false;
     let offLocale: (() => void) | undefined;
     let offUser: (() => void) | undefined;
     let timer: number | undefined;
@@ -209,7 +210,10 @@ export function App() {
         return;
       }
       offLocale = platform.broadcast?.on("locale-change", ({ locale }) => {
-        if (locale) setPlatformLocale(locale);
+        if (locale) {
+          receivedLocale = true;
+          setPlatformLocale(locale);
+        }
       });
       offUser = platform.broadcast?.on("user-change", () => {
         clearVosToken();
@@ -223,8 +227,9 @@ export function App() {
         setNoticeLink(null);
         savers.current.clear();
       });
-      void platform.getLocale?.().then(({ locale }) => {
-        if (!disposed && locale) setPlatformLocale(locale);
+      const initialState = platform.getState?.() ?? platform.getLocale?.() ?? platform.platform?.getLocale?.();
+      void initialState?.then(({ locale }) => {
+        if (!disposed && !receivedLocale && locale) setPlatformLocale(locale);
       }).catch(() => {});
     };
     start(Date.now() + 8000);

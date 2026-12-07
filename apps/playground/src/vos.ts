@@ -1,6 +1,9 @@
 type Token = { access_token: string; expires_in: number };
+type LocaleState = { locale?: string };
 type Platform = {
-  getLocale?(): Promise<{ locale: string }>;
+  getState?(): Promise<LocaleState>;
+  getLocale?(): Promise<LocaleState>;
+  platform?: { getLocale?(): Promise<LocaleState> };
   broadcast?: { on(name: "locale-change" | "user-change", callback: (event: { locale?: string }) => void): (() => void) | undefined };
   api?: { v1000?: { oauth2?: {
     authorize(input: Record<string, string>): Promise<{ code: string; state: string }>;
