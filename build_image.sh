@@ -16,6 +16,11 @@ esac
 [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+-vos\.(0[1-9]|[1-9][0-9])$ ]]
 [[ "${version%-vos.*}" == "$(cat ictrek.app/UPSTREAM_VERSION)" ]]
 date="$(TZ=Asia/Shanghai date +%Y%m%d)"
+reuse_writing_version="${MROFFICE_REUSE_WRITING_VERSION:-}"
+if [[ -n "$reuse_writing_version" ]]; then
+  [[ "$reuse_writing_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+-vos\.(0[1-9]|[1-9][0-9])$ ]]
+  [[ "${reuse_writing_version%-vos.*}" == "${version%-vos.*}" && "$reuse_writing_version" < "$version" ]]
+fi
 image_exists() {
   docker buildx imagetools inspect --raw "$1" >/dev/null
 }
@@ -28,7 +33,13 @@ for component in mroffice mroffice-writing; do
   fi
   dockerfile=Dockerfile
   if [[ "$component" == mroffice-writing ]]; then dockerfile=writing/Dockerfile; fi
-  docker buildx build --load --provenance=false --sbom=false -f "$dockerfile" -t "$image" .
+  if [[ "$component" == mroffice-writing && -n "$reuse_writing_version" ]]; then
+    prior_image="${image%:*}:${target}_${reuse_writing_version}"
+    docker pull "$prior_image"
+    docker tag "$prior_image" "$image"
+  else
+    docker buildx build --load --provenance=false --sbom=false -f "$dockerfile" -t "$image" .
+  fi
   docker push "$image"
   image_exists "$image"
 done

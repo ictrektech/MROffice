@@ -1,12 +1,13 @@
 id: com.ictrek.mroffice
 name:
-  zh-CN: V-Office Editors
-  en: V-Office Editors
+  zh-CN: MROffice
+  en: MROffice
 description:
-  zh-CN: 集成 VOS 用户文档存储、在线编辑和专利及软著写作。
-  en: Edit documents with VOS account storage and patent and copyright drafting.
+  zh-CN: MR Office 开源编辑器的 VOS 移植版，支持用户文档存储及专利与软著写作。
+  en: A VOS port of the MR Office open-source editors with user storage and patent and copyright drafting.
 author: ictrek
 version: "__APP_VERSION__"
+icon: icon.png
 category: [office]
 arch: [amd64, arm64]
 oauth2:

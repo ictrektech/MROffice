@@ -1,4 +1,4 @@
-# V-Office Editors __APP_VERSION__
+# MROffice __APP_VERSION__
 
 Open **Editors** from the VOS app menu. The language menu follows VOS by default and lets you pin an editor language. Create a document, spreadsheet, or presentation, or open a local file. Select **Save** to store your work under your VOS account. Open, download, or delete saved files from **My documents**. If another tab or MCP updates an open document, reopen it before you continue editing.
 

@@ -3,6 +3,7 @@ body { background: var(--bg-base, #f6f6f4); color: var(--text-primary, #1d1d1f);
 .pg-shell { display: flex; flex-direction: column; height: 100%; }
 .pg-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 14px; border-bottom: 1px solid rgba(0,0,0,.08); background: var(--bg-surface, #fff); flex-wrap: wrap; }
 .pg-brand { font-weight: 650; font-size: 15px; color: inherit; text-decoration: none; letter-spacing: -.01em; }
+.pg-brand-icon { width: 22px; height: 22px; vertical-align: middle; }
 .pg-brand span { font-weight: 450; opacity: .6; }
 .pg-actions { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
 .pg-actions button, .pg-actions select { font: inherit; font-size: 13px; padding: 5px 11px; border-radius: 8px; border: 1px solid rgba(0,0,0,.12); background: var(--bg-raised, #fff); color: inherit; cursor: pointer; }

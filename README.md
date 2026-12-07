@@ -187,7 +187,7 @@ Website and the full product: **https://mroffice.ai** · Questions and feedback:
 
 ## VOS distribution / VOS 版
 
-V-Office Editors uses the VOS portal language and identity, stores projects per
+MROffice uses the VOS portal language and identity, stores projects per
 VOS account and exposes the same document collection to MCP. The built-in
 drafting panel ships its own patent and software copyright workflows and uses V-Scheduler for chat inference. See the [Chinese](ictrek.app/src/README.zh-CN.md) and
 [English](ictrek.app/src/README.en.md) VOS guides and **Help & API** in the app.
@@ -206,3 +206,5 @@ host and register the images in the release spreadsheet before tagging.
 is based. Revisions increment from `01` to `99` and restart at `01` after an
 upstream release change. The VOS release workflow packages the two exact
 registered images and publishes the release and App Store package.
+
+The VOS port carries the upstream [MR Office icon](https://mroffice.ai/icon.png?1879e434708a2397) and retains the upstream attribution in the editor.

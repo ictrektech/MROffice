@@ -458,7 +458,7 @@ export function App() {
       <div className="pg-shell">
         <header className="pg-bar">
           <a className="pg-brand" href={WEB_APP_URL} target="_blank" rel="noreferrer">
-            {vosMode ? "V-Office Editors" : <>MR Office <span>Editors</span></>}
+            {vosMode ? <><img className="pg-brand-icon" src={`${import.meta.env.BASE_URL}mroffice.png`} alt="" /> MROffice</> : <>MR Office <span>Editors</span></>}
           </a>
           <div className="pg-actions">
             {(Object.keys(EDITOR_LOADERS) as EditorId[]).map((id) =>
