@@ -16,9 +16,12 @@ esac
 [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+-vos\.(0[1-9]|[1-9][0-9])$ ]]
 [[ "${version%-vos.*}" == "$(cat ictrek.app/UPSTREAM_VERSION)" ]]
 date="$(TZ=Asia/Shanghai date +%Y%m%d)"
+image_exists() {
+  docker buildx imagetools inspect --raw "$1" >/dev/null
+}
 for component in mroffice mroffice-writing; do
   image="swr.cn-southwest-2.myhuaweicloud.com/ictrek/${component}:${target}_${version}"
-  if docker manifest inspect "$image" >/dev/null 2>&1; then
+  if image_exists "$image" 2>/dev/null; then
     echo "Image already published: $image" >&2
     echo "Verify the existing image and register it separately if resuming a failed release." >&2
     exit 1
@@ -27,7 +30,7 @@ for component in mroffice mroffice-writing; do
   if [[ "$component" == mroffice-writing ]]; then dockerfile=writing/Dockerfile; fi
   docker buildx build --load --provenance=false --sbom=false -f "$dockerfile" -t "$image" .
   docker push "$image"
-  docker manifest inspect "$image" >/dev/null
+  image_exists "$image"
 done
 
 if [[ "${MROFFICE_REGISTER_LOCAL:-0}" == 1 ]]; then
