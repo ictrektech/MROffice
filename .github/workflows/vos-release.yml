@@ -129,7 +129,7 @@ jobs:
           done
           [[ "$ready" == true ]] || { echo "VOS App Store SSH tunnel did not become ready." >&2; exit 1; }
 
-          publish_response="$(curl -fsS -F "package=@${PACKAGE}" -F "force=true" "http://127.0.0.1:18899/api/appstore/apps")"
+          publish_response="$(curl -fsS -F "package=@${PACKAGE}" -F "force=true" -F "channel=stable" "http://127.0.0.1:18899/api/appstore/apps")"
           RESPONSE="$publish_response" python3 - <<'PY'
           import json
           import os
@@ -139,5 +139,7 @@ jobs:
           if payload.get("code") != 0:
               raise SystemExit("App Store publish failed")
           data = payload.get("data") or {}
+          if data.get("channel") != "stable":
+              raise SystemExit("App Store did not publish to the stable channel")
           print(f"Published {data.get('app_id')}@{data.get('version')} to VOS App Store")
           PY
