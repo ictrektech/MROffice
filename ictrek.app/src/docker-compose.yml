@@ -30,7 +30,7 @@ x-mroffice: &mroffice
     - "traefik.http.routers.mroffice-top.service=mroffice"
     - "traefik.http.routers.mroffice-top.middlewares=mroffice-top"
     - "traefik.http.middlewares.mroffice-top.redirectregex.regex=^(https?://[^/]+)/app/com[.]ictrek[.]mroffice/.*"
-    - "traefik.http.middlewares.mroffice-top.redirectregex.replacement=$${1}/#/app/com.ictrek.mroffice/editors"
+    - "traefik.http.middlewares.mroffice-top.redirectregex.replacement=$${1}/#${ROUTER_HASH_PATH:-/app/app-drawer/com.ictrek.mroffice/editors}"
 
 x-mroffice-writing: &writing
   restart: unless-stopped
