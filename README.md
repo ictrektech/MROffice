@@ -210,3 +210,5 @@ registered images and publishes the release and App Store package to the stable 
 The VOS port carries the upstream [MR Office icon](https://mroffice.ai/icon.png?1879e434708a2397) and retains the upstream attribution in the editor.
 
 Use **Public files / 公共文件** in VOS to browse existing public directories. MROffice uses the current user's VOS directory grants, shows who is editing, synchronizes unsaved edits, and checks the public file revision before saving. To create a new public file, choose **Save to public directory… / 保存到公共目录…** from the editor toolbar. Personal storage remains under **My documents / 我的文档**. See the [English](ictrek.app/src/README.en.md#public-files-api) and [中文](ictrek.app/src/README.zh-CN.md#公共文件-api) guides for formats, conflict handling and the shared-file endpoints.
+
+In VOS, **Open local files / 打开本地文件** imports Word `.docx` in the browser as an editable `.mrdoc` copy. Save the copy through the usual personal or public storage workflow. Complex Word formatting may differ.

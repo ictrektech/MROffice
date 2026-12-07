@@ -14,6 +14,7 @@ import {
   MRNOTE_HTML_DOCUMENT_VERSION,
 } from "@mrnote/core/web/lib/document-html-envelope.ts";
 import { documentPageContentSchema } from "@mrnote/core/web/lib/native-page-schemas.ts";
+import { MAX_WORD_HTML_CHARS } from "./wordImportLimits";
 import { assertPageImportProjectionBudget } from "./pageImportProjectionBudget";
 
 const MAX_HTML_DOCUMENT_CHARS = 2 * 1024 * 1024;
@@ -200,7 +201,7 @@ function textNode(
   };
 }
 
-function markForElement(element: Element): Record<string, unknown> | null {
+function markForElement(element: Element, word: boolean): Record<string, unknown> | null {
   const tag = element.tagName;
   if (tag === "B" || tag === "STRONG") return { type: "bold" };
   if (tag === "EM" || tag === "I") return { type: "italic" };
@@ -221,6 +222,7 @@ function markForElement(element: Element): Record<string, unknown> | null {
   if (tag === "A") {
     const href = safeHref(element.getAttribute("href") ?? "");
     if (!href) {
+      if (word) return null;
       throw new HtmlDocumentImportError(
         "HTML import found a link with an unsafe or ambiguous address.",
         "unsafe_link",
@@ -250,6 +252,7 @@ function parseInlineChildren(
   parent: ParentNode,
   inheritedMarks: Array<Record<string, unknown>> = [],
   depth = 0,
+  word = false,
 ): Array<Record<string, unknown>> {
   if (depth > MAX_HTML_DOM_DEPTH) {
     throw new HtmlDocumentImportError(
@@ -271,6 +274,16 @@ function parseInlineChildren(
       continue;
     }
     if (element.tagName === "IMG") {
+      if (word) {
+        const src = element.getAttribute("src") ?? "";
+        const alt = element.getAttribute("alt") ?? "";
+        if (/^data:image\/(?:png|jpe?g|gif|webp|bmp);base64,[A-Za-z0-9+/]+={0,2}$/i.test(src)) {
+          content.push({ type: "inlineImage", attrs: { src, alt } });
+        } else {
+          content.push({ type: "text", text: alt || "[Image unavailable]" });
+        }
+        continue;
+      }
       throw new HtmlDocumentImportError(
         "Generic HTML images require an attachment import and cannot be embedded silently.",
         "unsupported_content",
@@ -282,16 +295,17 @@ function parseInlineChildren(
         "unsupported_content",
       );
     }
-    const marks = pushUniqueMark(inheritedMarks, markForElement(element));
-    content.push(...parseInlineChildren(element, marks, depth + 1));
+    const marks = pushUniqueMark(inheritedMarks, markForElement(element, word));
+    content.push(...parseInlineChildren(element, marks, depth + 1, word));
   }
   return content;
 }
 
 function paragraphFromInline(
   parent: ParentNode,
+  word: boolean,
 ): Record<string, unknown> | null {
-  const content = parseInlineChildren(parent);
+  const content = parseInlineChildren(parent, [], 0, word);
   if (content.length === 0) return null;
   return { type: "paragraph", content };
 }
@@ -299,6 +313,7 @@ function paragraphFromInline(
 function tableRows(
   table: Element,
   depth: number,
+  word: boolean,
 ): Array<Record<string, unknown>> {
   const rows = Array.from(
     table.querySelectorAll(
@@ -334,7 +349,7 @@ function tableRows(
             200,
           ),
         );
-        const blocks = parseBlocks(cell, depth + 1);
+        const blocks = parseBlocks(cell, depth + 1, word);
         return {
           type: cell.tagName === "TH" ? "tableHeader" : "tableCell",
           attrs: { colspan, rowspan, colwidth: null },
@@ -349,6 +364,7 @@ function parseList(
   list: Element,
   depth: number,
   listDepth: number,
+  word: boolean,
 ): Record<string, unknown> {
   if (listDepth > MAX_HTML_LIST_DEPTH) {
     throw new HtmlDocumentImportError(
@@ -364,7 +380,7 @@ function parseList(
     const blocks: Array<Record<string, unknown>> = [];
     const inlineHost = document.createElement("span");
     const flushInline = () => {
-      const paragraph = paragraphFromInline(inlineHost);
+      const paragraph = paragraphFromInline(inlineHost, word);
       if (paragraph) blocks.push(paragraph);
       inlineHost.replaceChildren();
     };
@@ -373,12 +389,12 @@ function parseList(
         const element = child as Element;
         if (element.tagName === "UL" || element.tagName === "OL") {
           flushInline();
-          blocks.push(parseList(element, depth + 1, listDepth + 1));
+          blocks.push(parseList(element, depth + 1, listDepth + 1, word));
           continue;
         }
         if (BLOCK_TAGS.has(element.tagName)) {
           flushInline();
-          blocks.push(...parseBlock(element, depth + 1));
+          blocks.push(...parseBlock(element, depth + 1, word));
           continue;
         }
       }
@@ -411,10 +427,11 @@ function parseList(
 function parseBlock(
   element: Element,
   depth: number,
+  word: boolean,
 ): Array<Record<string, unknown>> {
   const tag = element.tagName;
   if (/^H[1-6]$/.test(tag)) {
-    const content = parseInlineChildren(element);
+    const content = parseInlineChildren(element, [], 0, word);
     return [
       {
         type: "heading",
@@ -424,11 +441,11 @@ function parseBlock(
     ];
   }
   if (tag === "P" || tag === "ADDRESS" || tag === "FIGCAPTION") {
-    const paragraph = paragraphFromInline(element);
+    const paragraph = paragraphFromInline(element, word);
     return [paragraph ?? { type: "paragraph" }];
   }
   if (tag === "BLOCKQUOTE") {
-    const content = parseBlocks(element, depth + 1);
+    const content = parseBlocks(element, depth + 1, word);
     return [
       {
         type: "blockquote",
@@ -446,7 +463,7 @@ function parseBlock(
     ];
   }
   if (tag === "UL" || tag === "OL") {
-    return [parseList(element, depth + 1, 1)];
+    return [parseList(element, depth + 1, 1, word)];
   }
   if (tag === "TABLE") {
     if (element.querySelector("table table")) {
@@ -455,17 +472,18 @@ function parseBlock(
         "unsupported_content",
       );
     }
-    const content = tableRows(element, depth + 1);
+    const content = tableRows(element, depth + 1, word);
     if (content.length === 0) return [];
     return [{ type: "table", content }];
   }
   if (tag === "HR") return [{ type: "horizontalRule" }];
-  return parseBlocks(element, depth + 1);
+  return parseBlocks(element, depth + 1, word);
 }
 
 function parseBlocks(
   parent: ParentNode,
   depth = 0,
+  word = false,
 ): Array<Record<string, unknown>> {
   if (depth > MAX_HTML_DOM_DEPTH) {
     throw new HtmlDocumentImportError(
@@ -476,7 +494,7 @@ function parseBlocks(
   const blocks: Array<Record<string, unknown>> = [];
   const inlineHost = document.createElement("span");
   const flushInline = () => {
-    const paragraph = paragraphFromInline(inlineHost);
+    const paragraph = paragraphFromInline(inlineHost, word);
     if (paragraph) blocks.push(paragraph);
     inlineHost.replaceChildren();
   };
@@ -484,7 +502,7 @@ function parseBlocks(
   for (const child of Array.from(parent.childNodes)) {
     if (child.nodeType === 1 && BLOCK_TAGS.has((child as Element).tagName)) {
       flushInline();
-      blocks.push(...parseBlock(child as Element, depth + 1));
+      blocks.push(...parseBlock(child as Element, depth + 1, word));
       continue;
     }
     if (
@@ -500,7 +518,7 @@ function parseBlocks(
   return blocks;
 }
 
-function genericHtmlDocument(html: string): {
+function genericHtmlDocument(html: string, word = false): {
   content: DocumentJson;
   title: string | null;
 } {
@@ -554,7 +572,7 @@ function genericHtmlDocument(html: string): {
     ],
     USE_PROFILES: { html: true },
   });
-  const content = parseBlocks(fragment);
+  const content = parseBlocks(fragment, 0, word);
   const result: DocumentJson = { type: "doc", content };
   const validated = documentPageContentSchema.safeParse(result);
   if (!validated.success) {
@@ -603,4 +621,14 @@ export function importHtmlDocument(html: string): {
     embeddedTitle: generic.title,
     source: "semantic-html",
   };
+}
+
+
+/** Convert HTML produced by the Word importer. Embedded raster pictures are
+ * local document content. External references never become editor pictures. */
+export function importWordHtml(html: string): DocumentJson {
+  if (html.length > MAX_WORD_HTML_CHARS) throw new Error("size");
+  const { content } = genericHtmlDocument(html, true);
+  if (content.content.length === 0) content.content.push({ type: "paragraph" });
+  return content;
 }

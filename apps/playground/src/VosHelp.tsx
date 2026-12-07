@@ -7,6 +7,9 @@ export function VosHelp({ zh }: { zh: boolean }) {
     <p>{zh
       ? "在「专利与软著」中可上传材料、生成或修订草稿。在写作侧栏选择当前账号可使用的 V-Scheduler 模型。"
       : "Upload materials and generate or revise drafts in Patents & copyright. Choose an available V-Scheduler model in the drafting panel."}</p>
+    <p>{zh
+      ? "在「打开本地文件…」选择 Word .docx，或拖入编辑器。文件在浏览器内导入并可保存为 .mrdoc 副本，复杂版式可能有差异。输入上限为 20 MiB，导入后的内容也受大小限制。现有 API 继续处理导入后的 .mrdoc。"
+      : "Select a Word .docx with Open… or drop it into the editor. The browser imports it into an editable .mrdoc copy. Complex layouts may differ. The input limit is 20 MiB and an output size limit also applies. Existing APIs work with the imported .mrdoc."}</p>
     <h3>{zh ? "文档存储 API" : "Document storage API"}</h3>
     <p><code>/app/com.ictrek.mroffice/api/projects</code></p>
     <p>{zh

@@ -189,6 +189,7 @@ export function App() {
   const sharedSavers = useRef(new Map<string, SharedSave>());
   const savers = useRef(new Map<string, () => Promise<SavedFile> | SavedFile>());
   const input = useRef<HTMLInputElement>(null);
+  const diskImportGeneration = useRef(0);
   const tabsNow = useRef(tabs);
   tabsNow.current = tabs;
   const activeNow = useRef(active);
@@ -224,6 +225,7 @@ export function App() {
       });
       offUser = platform.broadcast?.on("user-change", () => {
         clearVosToken();
+        diskImportGeneration.current += 1;
         setTabs([]);
         setActive(null);
         setProjects([]);
@@ -270,11 +272,38 @@ export function App() {
 
   const openFromDisk = useCallback(
     async (list: FileList | readonly File[] | null) => {
+      const generation = diskImportGeneration.current;
       for (const picked of Array.from(list ?? [])) {
-        openFile({ id: nextId(), name: picked.name, bytes: new Uint8Array(await picked.arrayBuffer()) });
+        try {
+          if (vosMode && /\.docx$/i.test(picked.name)) {
+            setNoticeLink(null);
+            setAlternative(null);
+            setNotice(zh ? "正在导入 Word 文档…" : "Importing the Word document…");
+            const { importWordDocument } = await import("@mrnote/docs/web/lib/document-import/wordImport");
+            const imported = await importWordDocument(picked);
+            if (generation !== diskImportGeneration.current) return;
+            openFile({ id: nextId(), ...imported }, "docs");
+            setNotice(zh
+              ? "Word 文档已导入为可编辑的副本。保存格式为 .mrdoc，复杂版式可能有差异。"
+              : "Word document imported as an editable copy. It saves as .mrdoc. Complex formatting may differ.");
+          } else {
+            const bytes = new Uint8Array(await picked.arrayBuffer());
+            if (generation !== diskImportGeneration.current) return;
+            openFile({ id: nextId(), name: picked.name, bytes });
+          }
+        } catch (error) {
+          if (generation !== diskImportGeneration.current) return;
+          if (error instanceof Error && error.message === "size") {
+            setNotice(zh ? "Word 文档或导入后的内容超出大小限制。" : "The Word file or its imported content exceeds the size limit.");
+          } else if (error instanceof Error && error.message === "timeout") {
+            setNotice(zh ? "Word 文档导入超时。" : "Word import timed out.");
+          } else {
+            setNotice(zh ? "无法读取此文件。请检查它是否损坏或加密。" : "Unable to read this file. It may be damaged or encrypted.");
+          }
+        }
       }
     },
-    [openFile],
+    [openFile, zh],
   );
 
   const newFile = useCallback(
@@ -546,7 +575,7 @@ export function App() {
     }
   }
 
-  const accept = useMemo(() => Object.values(EDITOR_LOADERS).flatMap((entry) => entry.extensions).join(","), []);
+  const accept = useMemo(() => Object.values(EDITOR_LOADERS).flatMap((entry) => entry.extensions).concat(vosMode ? [".docx"] : []).join(","), []);
 
   return (
     <EditorHostProvider host={host} locale={locale} fallback={<div className="pg-loading">Loading…</div>}>

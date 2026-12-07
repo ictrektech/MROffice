@@ -1,0 +1,2 @@
+export const MAX_WORD_INPUT_BYTES = 20 * 1024 * 1024;
+export const MAX_WORD_HTML_CHARS = 15_000_000;
