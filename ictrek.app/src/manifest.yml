@@ -29,11 +29,13 @@ require-profiles: true
 profiles:
   - name: amd-cpu
     title: {zh-CN: AMD64 CPU, en: AMD64 CPU}
+    description: {zh-CN: 在 AMD64 上运行编辑器与写作服务, en: Run the editors and drafting service on AMD64}
     conflicts: [arm-cpu]
     caps:
       arch: amd64
   - name: arm-cpu
     title: {zh-CN: ARM64 CPU, en: ARM64 CPU}
+    description: {zh-CN: 在 ARM64 上运行编辑器与写作服务, en: Run the editors and drafting service on ARM64}
     conflicts: [amd-cpu]
     caps:
       arch: arm64

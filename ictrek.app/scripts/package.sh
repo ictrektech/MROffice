@@ -4,8 +4,10 @@ root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 version="${PACKAGE_VERSION:-$(cat "$root/VERSION")}"
 [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+-vos\.(0[1-9]|[1-9][0-9])$ ]]
 [[ "$version" == "$(cat "$root/VERSION")" && "${version%-vos.*}" == "$(cat "$root/UPSTREAM_VERSION")" ]]
-amd_images="$(python3 "$root/scripts/feishu_images.py" amd "$version")"
-arm_images="$(python3 "$root/scripts/feishu_images.py" arm "$version")"
+image_version="$(cat "$root/IMAGE_VERSION")"
+echo "Image version: $image_version"
+amd_images="$(python3 "$root/scripts/feishu_images.py" amd "$image_version")"
+arm_images="$(python3 "$root/scripts/feishu_images.py" arm "$image_version")"
 images="$amd_images"$'\n'"$arm_images"
 scheduler_release="$(gh api repos/ictrektech/V-Scheduler/releases/latest --jq .tag_name)"
 scheduler_version="${scheduler_release#v}"
@@ -37,8 +39,15 @@ compose_file = root / "docker-compose.yml"
 compose_file.write_text(re.sub(r"\$\{(\w+_IMAGE)\}", lambda match: env[match[1]], compose_file.read_text()))
 for name in required:
     assert not re.search(r"__(APP_VERSION|SCHEDULER_VERSION)__|\$\{\w+_IMAGE\}", (root / name).read_text()), name
+manifest = yaml.safe_load((root / "manifest.yml").read_text())
+profiles = {profile["name"] for profile in manifest["profiles"]}
+assert profiles == {"amd-cpu", "arm-cpu"}
+for profile in manifest["profiles"]:
+    for field in ("title", "description"):
+        assert all(profile[field][locale].strip() for locale in ("zh-CN", "en")), (profile["name"], field)
 compose = yaml.safe_load((root / "docker-compose.yml").read_text())
 assert compose["networks"]["vos_default"]["external"] is True
+assert {profile for service in compose["services"].values() for profile in service["profiles"]} == profiles
 for service in compose["services"].values():
     assert re.fullmatch(r"[\w.-]+\.[\w.-]+/[\w./-]+:[\w.-]+", service["image"])
     if "writing" in service["image"].split(":")[0]:

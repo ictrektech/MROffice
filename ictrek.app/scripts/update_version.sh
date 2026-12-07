@@ -18,7 +18,17 @@ if [[ "${1:-}" == --next && $# == 1 ]]; then
   printf '%s\n' "$version"
   exit
 fi
-[[ "$#" == 1 && "$1" == "$version" ]] || { echo "Usage: $0 --next | $version" >&2; exit 2; }
+case "$#" in
+  1) image_version="$version" ;;
+  3)
+    [[ "$2" == --reuse-images ]] || exit 2
+    image_version="$3"
+    [[ "$image_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+-vos\.(0[1-9]|[1-9][0-9])$ ]]
+    [[ "${image_version%-vos.*}" == "$upstream" && "$image_version" < "$version" ]]
+    ;;
+  *) echo "Usage: $0 --next | $version [--reuse-images IMAGE_VERSION]" >&2; exit 2 ;;
+esac
+[[ "$1" == "$version" ]] || { echo "Expected next version: $version" >&2; exit 2; }
 trigger="vos-mroffice-v$version"
 public="v$version"
 for tag in "$trigger" "$public"; do
@@ -27,11 +37,13 @@ for tag in "$trigger" "$public"; do
     exit 1
   fi
 done
-[[ -z "$(git ls-remote --tags origin "refs/tags/$trigger" "refs/tags/$public")" ]] || { echo "Release tag already exists on origin." >&2; exit 1; }
-python3 ictrek.app/scripts/feishu_images.py amd "$version"
-python3 ictrek.app/scripts/feishu_images.py arm "$version"
+remote_tags="$(git ls-remote --tags origin "refs/tags/$trigger" "refs/tags/$public")"
+[[ -z "$remote_tags" ]] || { echo "Release tag already exists on origin." >&2; exit 1; }
+python3 ictrek.app/scripts/feishu_images.py amd "$image_version"
+python3 ictrek.app/scripts/feishu_images.py arm "$image_version"
 printf '%s\n' "$version" > ictrek.app/VERSION
-git add -- ictrek.app/VERSION
-git commit -m "Release VOS MROffice $version" -- ictrek.app/VERSION
+printf '%s\n' "$image_version" > ictrek.app/IMAGE_VERSION
+git add -- ictrek.app/VERSION ictrek.app/IMAGE_VERSION
+git commit -m "Release VOS MROffice $version" -- ictrek.app/VERSION ictrek.app/IMAGE_VERSION
 git tag "$trigger"
 git push --atomic origin "HEAD:refs/heads/$branch" "refs/tags/$trigger"
